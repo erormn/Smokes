@@ -8,7 +8,7 @@ namespace Smokes::Optimizer {
 namespace {
 constexpr float kDegToRad = 0.01745329251994329577f;
 constexpr float kTickDt = 1.0f / 64.0f;
-constexpr int kMaxTicks = 64 * 6;
+constexpr int kMaxTicks = 64 * 10;
 constexpr float kGravity = 800.0f * 0.4f; // sv_gravity * 0.4
 constexpr float kEyeHeight = 64.0f;
 constexpr float kElasticity = 0.45f;
@@ -41,7 +41,7 @@ std::optional<Vec3> SimulateSmoke(
         Ratio = 0.0f;
     }
     const float Strength = 0.3f + 0.7f * Ratio;
-    const float ThrowSpeed = 675.0f * Strength;
+    const float ThrowSpeed = 750.0f * Strength;
 
     // CS2 pitch adjustment: pitches slightly upward relative to crosshair.
     float AdjPitch = Spec.ViewAngle.Pitch;
