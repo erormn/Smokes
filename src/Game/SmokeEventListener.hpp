@@ -37,12 +37,6 @@ public:
         using AddListenerFn =
             std::int64_t(__fastcall*)(void*, IGameEventListener2*, const char*, unsigned char);
         void* AddFn = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerAddListener);
-        if (m_Bridge != nullptr) {
-            char Buf[160];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] EventMgr=%p AddFn=%p", GameEventManager,
-                          AddFn);
-            m_Bridge->PrintChat(Buf);
-        }
         if (GameEventManager == nullptr || AddFn == nullptr) {
             return false;
         }
@@ -50,12 +44,6 @@ public:
         auto* AddListener = reinterpret_cast<AddListenerFn>(AddFn);
         const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", 0) != 0;
         const bool OkChat = AddListener(m_EventManager, this, "player_chat", 0) != 0;
-        if (m_Bridge != nullptr) {
-            char Buf[128];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] AddListener: smoke=%d chat=%d",
-                          OkSmoke ? 1 : 0, OkChat ? 1 : 0);
-            m_Bridge->PrintChat(Buf);
-        }
         m_Registered = OkSmoke || OkChat;
         return m_Registered;
     }
@@ -116,7 +104,7 @@ public:
         case Commands::CommandKind::SetTargetCrosshair: {
             m_Target = m_Bridge->GetPlayerPos();
             char Buf[128];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] Target set to (%.1f, %.1f, %.1f)",
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] Target set to (%.1f, %.1f, %.1f).",
                           m_Target->X, m_Target->Y, m_Target->Z);
             m_Bridge->PrintChat(Buf);
             break;
@@ -192,8 +180,22 @@ public:
                                   "SimLand=(%.1f, %.1f, %.1f)",
                                   Opt.GetTrialCount(), static_cast<long long>(Ms), SimLand.X,
                                   SimLand.Y, SimLand.Z);
-                    m_Bridge->PrintChat(DoneBuf);
-                    m_Bridge->PrintChat(Commands::FormatLineupSummary(Refined, Stab));
+                    // Full debug output in devconsole only.
+                    m_Bridge->PrintConsoleOnly(DoneBuf);
+                    m_Bridge->PrintConsoleOnly(Commands::FormatLineupSummary(Refined, Stab));
+
+                    // Clean, color-coded summary in HUD chat.
+                    const std::string ModeStr = Commands::FormatThrowMode(Refined.Spec.Mode);
+                    const char* StabColor = Stab.IsStable ? "\x04" : "\x09";
+                    const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
+                    char HudBuf[256];
+                    std::snprintf(
+                        HudBuf, sizeof(HudBuf),
+                        " \x01[Smokes] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
+                        "\x04%lldms\x01.",
+                        ModeStr.c_str(), Refined.Loss, StabColor, Stab.Passed, StabLabel,
+                        static_cast<long long>(Ms));
+                    m_Bridge->PrintHudChatOnly(HudBuf);
                 } else {
                     m_Bridge->PrintChat("[Smokes] No valid smoke found in simulation.");
                 }
@@ -225,6 +227,10 @@ public:
             m_Bridge->PrintChat(Buf);
             break;
         }
+        case Commands::CommandKind::Help:
+            m_Bridge->PrintChat("[Smokes] !target here | !find [tol] | !demo | !status | !stop | "
+                                "!help | END=unload");
+            break;
         case Commands::CommandKind::None:
             break;
         }

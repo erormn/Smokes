@@ -16,6 +16,10 @@ public:
     void SetMouseButtons(bool LmbDown, bool RmbDown) noexcept override;
     void ZeroVelocity() noexcept override;
     void PrintChat(std::string_view Msg) noexcept override;
+    void PrintConsoleOnly(std::string_view Msg) noexcept override;
+    void PrintHudChatOnly(std::string_view Msg) noexcept override;
+    void PrintConsoleColored(std::uint8_t R, std::uint8_t G, std::uint8_t B,
+                             std::string_view Msg) noexcept;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
     [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
@@ -25,6 +29,9 @@ public:
                                                 float HalfExtent) const noexcept override;
     [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
     [[nodiscard]] void* GetExecuteClientCmdFn() const noexcept { return m_ExecuteClientCmdFn; }
+    [[nodiscard]] bool HasHudChat() const noexcept {
+        return m_FindHudElementFn != nullptr && m_HudChatPrintfFn != nullptr;
+    }
 
 private:
     void* m_EngineClient = nullptr;
@@ -35,6 +42,10 @@ private:
     void* m_TraceShapeFn = nullptr;
     void* m_TraceInitFilterFn = nullptr;
     void* m_Tier0MsgFn = nullptr;
+    void* m_Tier0ConColorMsgFn = nullptr;
+    void* m_Tier0WarningFn = nullptr;
+    void* m_FindHudElementFn = nullptr;
+    void* m_HudChatPrintfFn = nullptr;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
 };

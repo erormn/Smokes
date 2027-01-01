@@ -61,6 +61,13 @@ bool Cs2GameBridge::Initialize() noexcept {
     m_GetLocalPawnFn = FindModulePattern(L"client.dll", PatternTable::kGetLocalPawn);
     m_TraceShapeFn = FindModulePattern(L"client.dll", PatternTable::kTraceShape);
     m_TraceInitFilterFn = FindModulePattern(L"client.dll", PatternTable::kTraceInitFilter);
+    m_FindHudElementFn = FindModulePattern(L"client.dll", PatternTable::kFindHudElement);
+    if (void* CallSite = FindModulePattern(L"client.dll", PatternTable::kHudChatPrintfCall);
+        CallSite != nullptr) {
+        const auto Rel = *reinterpret_cast<const std::int32_t*>(
+            reinterpret_cast<const std::uint8_t*>(CallSite) + 1);
+        m_HudChatPrintfFn = reinterpret_cast<std::uint8_t*>(CallSite) + 5 + Rel;
+    }
     if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
         auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
         if (VTable != nullptr) {
@@ -69,6 +76,9 @@ bool Cs2GameBridge::Initialize() noexcept {
     }
     if (HMODULE Tier0 = ::GetModuleHandleW(L"tier0.dll"); Tier0 != nullptr) {
         m_Tier0MsgFn = reinterpret_cast<void*>(::GetProcAddress(Tier0, "Msg"));
+        m_Tier0ConColorMsgFn =
+            reinterpret_cast<void*>(::GetProcAddress(Tier0, "?ConColorMsg@@YAXAEBVColor@@PEBDZZ"));
+        m_Tier0WarningFn = reinterpret_cast<void*>(::GetProcAddress(Tier0, "Warning"));
     }
     m_Initialized = (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr);
     return m_Initialized;
@@ -83,6 +93,10 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_TraceShapeFn = nullptr;
     m_TraceInitFilterFn = nullptr;
     m_Tier0MsgFn = nullptr;
+    m_Tier0ConColorMsgFn = nullptr;
+    m_Tier0WarningFn = nullptr;
+    m_FindHudElementFn = nullptr;
+    m_HudChatPrintfFn = nullptr;
     m_ClientBase = 0;
     m_Initialized = false;
 }
@@ -132,40 +146,75 @@ void Cs2GameBridge::ZeroVelocity() noexcept {
     // Fallback settle ticks in TrialController::OnTick handle residual velocity safely.
 }
 
-void Cs2GameBridge::PrintChat(std::string_view Msg) noexcept {
+void Cs2GameBridge::PrintConsoleColored(std::uint8_t R, std::uint8_t G, std::uint8_t B,
+                                        std::string_view Msg) noexcept {
     if (Msg.empty()) {
+        return;
+    }
+    char Buf[768];
+    const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
+    std::memcpy(Buf, Msg.data(), Len);
+    Buf[Len] = '\n';
+    Buf[Len + 1] = '\0';
+
+    if (m_Tier0ConColorMsgFn != nullptr) {
+        struct SourceColor {
+            std::uint8_t R, G, B, A;
+        };
+        using ConColorMsgFn = void(__cdecl*)(const SourceColor&, const char*, ...);
+        const SourceColor Col{R, G, B, 255};
+        reinterpret_cast<ConColorMsgFn>(m_Tier0ConColorMsgFn)(Col, "%s", Buf);
+        return;
+    }
+    if (R > 200 && G > 180 && B < 100 && m_Tier0WarningFn != nullptr) {
+        using WarnFn = void(__cdecl*)(const char*, ...);
+        reinterpret_cast<WarnFn>(m_Tier0WarningFn)("%s", Buf);
         return;
     }
     if (m_Tier0MsgFn != nullptr) {
         using MsgFn = void(__cdecl*)(const char*, ...);
-        char Buf[512];
-        const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
-        std::memcpy(Buf, Msg.data(), Len);
-        Buf[Len] = '\n';
-        Buf[Len + 1] = '\0';
         reinterpret_cast<MsgFn>(m_Tier0MsgFn)("%s", Buf);
     }
-    // Echo to in-game HUD chat via `say` (sanitized to single line, no command chaining).
-    if (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr) {
-        char ChatCmd[384];
-        std::size_t Out = 0;
-        constexpr std::string_view Prefix = "say \"";
-        std::memcpy(ChatCmd, Prefix.data(), Prefix.size());
-        Out += Prefix.size();
-        for (char C : Msg) {
-            if (Out >= sizeof(ChatCmd) - 3) {
-                break;
-            }
-            if (C == '"' || C == '\r' || C == '\n' || C == ';') {
-                ChatCmd[Out++] = ' ';
-            } else {
-                ChatCmd[Out++] = C;
-            }
-        }
-        ChatCmd[Out++] = '"';
-        ChatCmd[Out] = '\0';
-        ExecuteCommand(std::string_view(ChatCmd, Out));
+}
+
+void Cs2GameBridge::PrintHudChatOnly(std::string_view Msg) noexcept {
+    if (Msg.empty() || m_FindHudElementFn == nullptr || m_HudChatPrintfFn == nullptr) {
+        return;
     }
+    using FindHudFn = void*(__fastcall*)(const char*);
+    using HudChatPrintfFn = void(__cdecl*)(void*, int, const char*, ...);
+    if (void* ChatObj = reinterpret_cast<FindHudFn>(m_FindHudElementFn)("CCSGO_HudChat");
+        ChatObj != nullptr) {
+        char ChatBuf[512];
+        const std::size_t Len =
+            (Msg.size() < sizeof(ChatBuf) - 8) ? Msg.size() : (sizeof(ChatBuf) - 8);
+        // If caller already provided CS2 color codes (leading space + color byte), pass through;
+        // otherwise print in white (\x01).
+        if (Len >= 2 && Msg[0] == ' ' && static_cast<unsigned char>(Msg[1]) < 0x20) {
+            std::snprintf(ChatBuf, sizeof(ChatBuf), "%.*s", static_cast<int>(Len), Msg.data());
+        } else {
+            std::snprintf(ChatBuf, sizeof(ChatBuf), " \x01%.*s", static_cast<int>(Len), Msg.data());
+        }
+        reinterpret_cast<HudChatPrintfFn>(m_HudChatPrintfFn)(ChatObj, 0, "%s", ChatBuf);
+    }
+}
+
+void Cs2GameBridge::PrintConsoleOnly(std::string_view Msg) noexcept {
+    if (m_Tier0MsgFn == nullptr || Msg.empty()) {
+        return;
+    }
+    using MsgFn = void(__cdecl*)(const char*, ...);
+    char Buf[512];
+    const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
+    std::memcpy(Buf, Msg.data(), Len);
+    Buf[Len] = '\n';
+    Buf[Len + 1] = '\0';
+    reinterpret_cast<MsgFn>(m_Tier0MsgFn)("%s", Buf);
+}
+
+void Cs2GameBridge::PrintChat(std::string_view Msg) noexcept {
+    PrintConsoleOnly(Msg);
+    PrintHudChatOnly(Msg);
 }
 
 Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {

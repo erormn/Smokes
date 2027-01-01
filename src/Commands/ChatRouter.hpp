@@ -9,7 +9,7 @@
 
 namespace Smokes::Commands {
 
-enum class CommandKind { None, SetTargetCrosshair, SetTargetHere, Find, Stop, Demo, Status };
+enum class CommandKind { None, SetTargetCrosshair, SetTargetHere, Find, Stop, Demo, Status, Help };
 
 struct ParsedCommand {
     CommandKind Kind = CommandKind::None;

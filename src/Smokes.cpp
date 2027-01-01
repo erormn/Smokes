@@ -9,6 +9,7 @@
 
 #include <MinHook.h>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <string_view>
 
@@ -67,6 +68,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         ::FreeLibraryAndExitThread(Module, 1);
     }
 
+    const auto LoadStart = std::chrono::steady_clock::now();
     Game::Cs2GameBridge Bridge;
     if (Bridge.Initialize()) {
         Game::TrialController Controller(Bridge);
@@ -80,25 +82,56 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         const bool MoveOk = MoveHook.Install(&Controller);
 
         const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
+        const auto ClientVer = Core::ReadCs2ClientVersion();
+        const std::string VerStr = ClientVer.value_or("unknown");
+        const auto LoadMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - LoadStart)
+                                .count();
 
-        if (const auto Ver = Core::ReadCs2ClientVersion();
-            Ver.has_value() && *Ver != Core::kExpectedClientVersion) {
-            char WarnBuf[192];
-            std::snprintf(WarnBuf, sizeof(WarnBuf),
-                          "[Smokes] WARNING: CS2 ClientVersion=%s (expected %.*s) - offsets may "
-                          "be stale!",
-                          Ver->c_str(), static_cast<int>(Core::kExpectedClientVersion.size()),
+        constexpr std::string_view kAsciiBanner = "\n"
+                                                  " _____                 _\n"
+                                                  "/  ___|               | |\n"
+                                                  "\\ `--. _ __ ___   ___ | | _____  ___\n"
+                                                  " `--. \\ '_ ` _ \\ / _ \\| |/ / _ \\/ __|\n"
+                                                  "/\\__/ / | | | | | (_) |   <  __/\\__ \\\n"
+                                                  "\\____/|_| |_| |_|\\___/|_|\\_\\___||___/";
+        Bridge.PrintConsoleColored(220, 225, 235, kAsciiBanner);
+
+        char LoadedBuf[256];
+        std::snprintf(LoadedBuf, sizeof(LoadedBuf),
+                      "Loaded in %lldms! (Ver=%s | CreateMove=%s | Events=%s | Chat=%s | "
+                      "Tracer=%s | HudChat=%s | END to unload)",
+                      static_cast<long long>(LoadMs), VerStr.c_str(), MoveOk ? "OK" : "FAIL",
+                      EventsOk ? "OK" : "FAIL", ChatOk ? "OK" : "FAIL", TracerOk ? "OK" : "FAIL",
+                      Bridge.HasHudChat() ? "OK" : "FAIL");
+        Bridge.PrintConsoleColored(80, 220, 100, LoadedBuf);
+        char ChatLoadedBuf[160];
+        std::snprintf(ChatLoadedBuf, sizeof(ChatLoadedBuf),
+                      " \x01[Smokes] Loaded in \x04%lldms!\x01 (Ver=%s | !help | END to unload)",
+                      static_cast<long long>(LoadMs), VerStr.c_str());
+        Bridge.PrintHudChatOnly(ChatLoadedBuf);
+
+        if (ClientVer.has_value() && *ClientVer != Core::kExpectedClientVersion) {
+            char WarnLine[256];
+            std::snprintf(WarnLine, sizeof(WarnLine),
+                          "Warn! CS2 ClientVersion=%s (expected %.*s) - offsets may be outdated.",
+                          ClientVer->c_str(), static_cast<int>(Core::kExpectedClientVersion.size()),
                           Core::kExpectedClientVersion.data());
-            Bridge.PrintChat(WarnBuf);
-        }
+            Bridge.PrintConsoleColored(255, 210, 60, WarnLine);
 
-        char Banner[256];
-        std::snprintf(Banner, sizeof(Banner),
-                      "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | "
-                      "Tracer=%s | END to unload.",
-                      MoveOk ? "OK" : "FAIL", EventsOk ? "OK" : "FAIL", ChatOk ? "OK" : "FAIL",
-                      TracerOk ? "OK" : "FAIL");
-        Bridge.PrintChat(Banner);
+            char WarnBuf[384];
+            std::snprintf(
+                WarnBuf, sizeof(WarnBuf),
+                "Counter-Strike 2 has updated since this build of Smokes was released.\n\n"
+                "Detected CS2 version: %s\n"
+                "Supported version: %.*s\n\n"
+                "Some features may not work or could crash the game. "
+                "Update Smokes or press END to unload.",
+                ClientVer->c_str(), static_cast<int>(Core::kExpectedClientVersion.size()),
+                Core::kExpectedClientVersion.data());
+            ::MessageBoxA(nullptr, WarnBuf, "Smokes - CS2 Update Detected",
+                          MB_OK | MB_ICONWARNING | MB_TOPMOST);
+        }
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {
             ::Sleep(50);
@@ -110,7 +143,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();
-        Bridge.PrintChat("[Smokes] Unloaded cleanly.");
+        Bridge.PrintConsoleOnly("[Smokes] Unloaded cleanly.");
         Bridge.Shutdown();
     }
 

@@ -43,8 +43,8 @@ struct PatternTable {
     static constexpr std::string_view kGetUserCmdBySeq =
         "40 53 48 83 EC ? 8B DA E8 ? ? ? ? 4C 8B C0";
     static constexpr std::string_view kHudChatPrintfCall = "E8 ? ? ? ? 49 8B 4E 20 BA ? ? ? ?";
-    static constexpr std::string_view kGetChatObject =
-        "48 8B 05 ? ? ? ? C3 CC CC CC CC CC CC CC CC 48 8B 05 ? ? ? ? 48 8D 0D";
+    static constexpr std::string_view kFindHudElement =
+        "40 53 48 83 EC 20 48 8B 05 ? ? ? ? 48 8B D9 48 85 C0 74 ? 48 89 5C 24 38";
 };
 
 [[nodiscard]] std::optional<std::size_t> ScanPattern(std::span<const std::byte> Buffer,

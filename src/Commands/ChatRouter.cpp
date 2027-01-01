@@ -63,6 +63,10 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             Result.Kind = CommandKind::Status;
             return Result;
         }
+        if (Cmd == "!help") {
+            Result.Kind = CommandKind::Help;
+            return Result;
+        }
         if (Cmd == "!find") {
             if (Tokens.size() >= 2) {
                 double Tol = 0.0;

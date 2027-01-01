@@ -13,6 +13,7 @@ TEST_CASE("ParseChatCommand handles all valid commands and defaults", "[Commands
     REQUIRE(ParseChatCommand("!stop").Kind == CommandKind::Stop);
     REQUIRE(ParseChatCommand("!demo").Kind == CommandKind::Demo);
     REQUIRE(ParseChatCommand("!status").Kind == CommandKind::Status);
+    REQUIRE(ParseChatCommand("!help").Kind == CommandKind::Help);
     REQUIRE(ParseChatCommand("hello team").Kind == CommandKind::None);
 
     const auto FindDefault = ParseChatCommand("!find");

@@ -26,6 +26,8 @@ public:
     virtual void SetMouseButtons(bool LmbDown, bool RmbDown) noexcept = 0;
     virtual void ZeroVelocity() noexcept = 0;
     virtual void PrintChat(std::string_view Msg) noexcept = 0;
+    virtual void PrintConsoleOnly(std::string_view Msg) noexcept { PrintChat(Msg); }
+    virtual void PrintHudChatOnly(std::string_view Msg) noexcept { PrintChat(Msg); }
     [[nodiscard]] virtual Vec3 GetPlayerPos() const noexcept = 0;
     [[nodiscard]] virtual std::optional<Vec3> RaycastTarget() const noexcept = 0;
     [[nodiscard]] virtual const Optimizer::IWorldTracer* GetWorldTracer() const noexcept {
