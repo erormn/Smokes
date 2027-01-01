@@ -1,0 +1,52 @@
+#include "Commands/ChatRouter.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+using Catch::Approx;
+using namespace Smokes;
+using namespace Smokes::Commands;
+
+TEST_CASE("ParseChatCommand handles all valid commands and defaults", "[Commands]") {
+    REQUIRE(ParseChatCommand("!target").Kind == CommandKind::SetTargetCrosshair);
+    REQUIRE(ParseChatCommand("!target here").Kind == CommandKind::SetTargetHere);
+    REQUIRE(ParseChatCommand("!stop").Kind == CommandKind::Stop);
+    REQUIRE(ParseChatCommand("!demo").Kind == CommandKind::Demo);
+    REQUIRE(ParseChatCommand("!status").Kind == CommandKind::Status);
+    REQUIRE(ParseChatCommand("hello team").Kind == CommandKind::None);
+
+    const auto FindDefault = ParseChatCommand("!find");
+    REQUIRE(FindDefault.Kind == CommandKind::Find);
+    REQUIRE(FindDefault.Tolerance == Approx(25.0));
+    REQUIRE(FindDefault.Budget == 150);
+
+    const auto FindCustom = ParseChatCommand("!find 15.5 200");
+    REQUIRE(FindCustom.Kind == CommandKind::Find);
+    REQUIRE(FindCustom.Tolerance == Approx(15.5));
+    REQUIRE(FindCustom.Budget == 200);
+}
+
+TEST_CASE("ParseChatCommand rejects invalid numeric arguments cleanly", "[Commands]") {
+    const auto Bad1 = ParseChatCommand("!find -5 abc");
+    REQUIRE(Bad1.Kind == CommandKind::None);
+    REQUIRE(!Bad1.Error.empty());
+
+    const auto Bad2 = ParseChatCommand("!find 0");
+    REQUIRE(Bad2.Kind == CommandKind::None);
+    REQUIRE(!Bad2.Error.empty());
+}
+
+TEST_CASE("FormatLineupSummary outputs setpos, setang, throw mode, and stability warning", "[Commands]") {
+    TrialResult Best{};
+    Best.Spec.Origin = Vec3{100.0f, -200.0f, 64.0f};
+    Best.Spec.ViewAngle = Angle{-32.5f, 45.25f};
+    Best.Spec.Mode = ThrowMode{ButtonMode::Lmb, MoveMode::Jump};
+    Best.Loss = 12.4;
+
+    const auto Fragile = FormatLineupSummary(Best, Optimizer::StabilityReport{2, 4, false});
+    REQUIRE(Fragile.find("setpos") != std::string::npos);
+    REQUIRE(Fragile.find("setang") != std::string::npos);
+    REQUIRE(Fragile.find("LMB+Jump") != std::string::npos);
+    REQUIRE(Fragile.find("2/4") != std::string::npos);
+    REQUIRE(Fragile.find("fragile") != std::string::npos);
+}
