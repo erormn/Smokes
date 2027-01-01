@@ -4,6 +4,8 @@
 #include "Map/MapGeometry.hpp"
 
 #include <memory>
+#include <mutex>
+#include <string>
 #include <string_view>
 
 namespace Smokes::Game {
@@ -35,7 +37,18 @@ public:
     }
     [[nodiscard]] std::shared_ptr<const Optimizer::IWorldTracer>
     GetOfflineTracer() const noexcept override {
+        std::scoped_lock Lock(m_MapMutex);
         return m_OfflineMap;
+    }
+    [[nodiscard]] std::string GetCurrentMapName() const noexcept override;
+    bool LoadOfflineMap(std::string_view MapName) noexcept override;
+    [[nodiscard]] std::string GetLoadedMapName() const noexcept {
+        std::scoped_lock Lock(m_MapMutex);
+        return m_LoadedMapName;
+    }
+    [[nodiscard]] std::uint32_t GetLoadedMapTriCount() const noexcept {
+        std::scoped_lock Lock(m_MapMutex);
+        return m_OfflineMap ? m_OfflineMap->TriangleCount() : 0u;
     }
     [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 Start, Vec3 End,
                                                 float HalfExtent) const noexcept override;
@@ -60,7 +73,9 @@ private:
     void* m_HudChatPrintfFn = nullptr;
     void* m_DebugDrawCircleFn = nullptr;
     void* m_DebugDrawLineFn = nullptr;
+    mutable std::mutex m_MapMutex;
     std::shared_ptr<const Map::MapGeometry> m_OfflineMap;
+    std::string m_LoadedMapName;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
 };

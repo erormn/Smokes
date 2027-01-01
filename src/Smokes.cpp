@@ -168,6 +168,20 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
                       static_cast<long long>(LoadMs), VerStr.c_str());
         Bridge.PrintHudChatOnly(ChatLoadedBuf);
 
+        if (const std::string MapName = Bridge.GetLoadedMapName(); !MapName.empty()) {
+            const std::uint32_t Tris = Bridge.GetLoadedMapTriCount();
+            char MapHudBuf[192];
+            std::snprintf(MapHudBuf, sizeof(MapHudBuf),
+                          " \x01[SmokeFish] Loaded \x04%s\x01 BVH (\x04%u\x01 tris) into memory.",
+                          MapName.c_str(), Tris);
+            Bridge.PrintHudChatOnly(MapHudBuf);
+            char MapConBuf[192];
+            std::snprintf(MapConBuf, sizeof(MapConBuf),
+                          "[SmokeFish] Loaded %s BVH (%u tris) into memory.", MapName.c_str(),
+                          Tris);
+            Bridge.PrintConsoleOnly(MapConBuf);
+        }
+
         if (ClientVer.has_value() && *ClientVer != Core::kExpectedClientVersion) {
             char WarnLine[256];
             std::snprintf(WarnLine, sizeof(WarnLine),

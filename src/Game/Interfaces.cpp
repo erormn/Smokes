@@ -30,6 +30,20 @@ using CreateInterfaceFn = void* (*)(const char* Name, int* ReturnCode);
     }
     return Factory(InterfaceName, nullptr);
 }
+[[nodiscard]] std::string SanitizeMapName(std::string_view Raw) noexcept {
+    try {
+        std::string Name(Raw);
+        if (const auto Slash = Name.find_last_of("/\\"); Slash != std::string::npos) {
+            Name = Name.substr(Slash + 1);
+        }
+        if (const auto Dot = Name.find('.'); Dot != std::string::npos) {
+            Name = Name.substr(0, Dot);
+        }
+        return Name;
+    } catch (...) {
+        return {};
+    }
+}
 } // namespace
 
 bool Cs2GameBridge::Initialize() noexcept {
@@ -86,31 +100,69 @@ bool Cs2GameBridge::Initialize() noexcept {
     }
     m_Initialized = (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr);
 
-    // Best-effort load of offline S2MG map geometry (e.g. maps/de_dust2.s2mg) for multi-threaded
-    // deep background search.
-    HMODULE SelfMod = nullptr;
-    if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                             reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) != 0 &&
-        SelfMod != nullptr) {
-        wchar_t DllPathBuf[MAX_PATH]{};
-        if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) > 0) {
-            std::filesystem::path Dir = std::filesystem::path(DllPathBuf).parent_path();
-            for (int Depth = 0; Depth < 5 && !Dir.empty(); ++Depth) {
-                const auto Candidate = Dir / "maps" / "de_dust2.s2mg";
-                if (std::filesystem::exists(Candidate)) {
-                    if (auto Loaded = Map::MapGeometry::LoadFromFile(Candidate);
-                        Loaded.has_value()) {
-                        m_OfflineMap = std::make_shared<const Map::MapGeometry>(std::move(*Loaded));
-                    }
-                    break;
-                }
-                Dir = Dir.parent_path();
-            }
-        }
+    if (const std::string ActiveMap = GetCurrentMapName(); !ActiveMap.empty()) {
+        (void)LoadOfflineMap(ActiveMap);
     }
 
     return m_Initialized;
+}
+
+std::string Cs2GameBridge::GetCurrentMapName() const noexcept {
+    if (m_EngineClient == nullptr) {
+        return {};
+    }
+    auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
+    if (VTable == nullptr || VTable[PatternTable::kGetLevelNameShortVTableIndex] == nullptr) {
+        return {};
+    }
+    using GetLevelNameShortFn = const char*(__fastcall*)(void*);
+    const char* Raw = reinterpret_cast<GetLevelNameShortFn>(
+        VTable[PatternTable::kGetLevelNameShortVTableIndex])(m_EngineClient);
+    if (Raw == nullptr || Raw[0] == '\0') {
+        return {};
+    }
+    return SanitizeMapName(Raw);
+}
+
+bool Cs2GameBridge::LoadOfflineMap(std::string_view MapName) noexcept {
+    const std::string Clean = SanitizeMapName(MapName);
+    if (Clean.empty()) {
+        return false;
+    }
+
+    HMODULE SelfMod = nullptr;
+    if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) == 0 ||
+        SelfMod == nullptr) {
+        return false;
+    }
+
+    wchar_t DllPathBuf[MAX_PATH]{};
+    if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) == 0) {
+        return false;
+    }
+
+    std::filesystem::path Dir = std::filesystem::path(DllPathBuf).parent_path();
+    const std::string FileName = Clean + ".s2mg";
+    for (int Depth = 0; Depth < 5 && !Dir.empty(); ++Depth) {
+        const auto Candidate = Dir / "maps" / FileName;
+        if (std::filesystem::exists(Candidate)) {
+            if (auto Loaded = Map::MapGeometry::LoadFromFile(Candidate); Loaded.has_value()) {
+                std::scoped_lock Lock(m_MapMutex);
+                m_OfflineMap = std::make_shared<const Map::MapGeometry>(std::move(*Loaded));
+                m_LoadedMapName = Clean;
+                return true;
+            }
+            break;
+        }
+        Dir = Dir.parent_path();
+    }
+
+    std::scoped_lock Lock(m_MapMutex);
+    m_OfflineMap.reset();
+    m_LoadedMapName.clear();
+    return false;
 }
 
 void Cs2GameBridge::Shutdown() noexcept {
@@ -128,7 +180,11 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_HudChatPrintfFn = nullptr;
     m_DebugDrawCircleFn = nullptr;
     m_DebugDrawLineFn = nullptr;
-    m_OfflineMap.reset();
+    {
+        std::scoped_lock Lock(m_MapMutex);
+        m_OfflineMap.reset();
+        m_LoadedMapName.clear();
+    }
     m_ClientBase = 0;
     m_Initialized = false;
 }
@@ -372,4 +428,18 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,
     return Out;
 }
 
+[[nodiscard]] std::string SanitizeMapName(std::string_view Raw) noexcept {
+    try {
+        std::string Name(Raw);
+        if (const auto Slash = Name.find_last_of("/\\"); Slash != std::string::npos) {
+            Name = Name.substr(Slash + 1);
+        }
+        if (const auto Dot = Name.find('.'); Dot != std::string::npos) {
+            Name = Name.substr(0, Dot);
+        }
+        return Name;
+    } catch (...) {
+        return {};
+    }
+}
 } // namespace Smokes::Game
