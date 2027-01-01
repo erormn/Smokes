@@ -1,15 +1,63 @@
 #include "Smokes.hpp"
 
 #include "Core/SafetyGate.hpp"
+#include "Core/ScopedHook.hpp"
 #include "Game/CreateMoveHook.hpp"
 #include "Game/Interfaces.hpp"
 #include "Game/SmokeEventListener.hpp"
 #include "Game/TrialController.hpp"
 
 #include <MinHook.h>
+#include <atomic>
 #include <cstdio>
+#include <string_view>
 
 namespace Smokes {
+
+namespace {
+std::atomic<Game::SmokeEventListener*> g_ChatListener{nullptr};
+Core::ScopedHook g_ExecCmdHook;
+
+using ExecuteClientCmdFn = void(__fastcall*)(
+    void*, unsigned int, const char*, char, std::int64_t, std::int64_t);
+
+[[nodiscard]] std::string_view ExtractChatText(std::string_view Cmd) noexcept {
+    if (Cmd.starts_with("say_team ")) {
+        Cmd.remove_prefix(9);
+    } else if (Cmd.starts_with("say ")) {
+        Cmd.remove_prefix(4);
+    } else {
+        return {};
+    }
+    if (Cmd.size() >= 2 && Cmd.front() == '"' && Cmd.back() == '"') {
+        Cmd.remove_prefix(1);
+        Cmd.remove_suffix(1);
+    }
+    return Cmd;
+}
+
+void __fastcall ExecuteClientCmdDetour(
+    void* Engine,
+    unsigned int Slot,
+    const char* Cmd,
+    char Unrestricted,
+    std::int64_t A5,
+    std::int64_t A6) noexcept {
+    if (Cmd != nullptr) {
+        const auto Chat = ExtractChatText(Cmd);
+        if (!Chat.empty() && Chat.front() == '!') {
+            if (auto* Listener = g_ChatListener.load(std::memory_order_acquire);
+                Listener != nullptr) {
+                Listener->HandleChatMessage(Chat);
+                return;
+            }
+        }
+    }
+    if (g_ExecCmdHook.IsActive()) {
+        g_ExecCmdHook.GetOriginal<ExecuteClientCmdFn>()(Engine, Slot, Cmd, Unrestricted, A5, A6);
+    }
+}
+} // namespace
 
 DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     auto* Module = static_cast<HMODULE>(ModuleParam);
@@ -30,6 +78,10 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         Game::SmokeEventListener EventListener(&Controller, &Bridge);
         Game::CreateMoveHook MoveHook;
 
+        g_ChatListener.store(&EventListener, std::memory_order_release);
+        const bool ChatOk = g_ExecCmdHook.Install(
+            Bridge.GetExecuteClientCmdFn(),
+            reinterpret_cast<void*>(&ExecuteClientCmdDetour));
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
         const bool MoveOk = MoveHook.Install(&Controller);
 
@@ -37,9 +89,10 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         std::snprintf(
             Banner,
             sizeof(Banner),
-            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat: !target here, !find, !stop, !demo, !status | END to unload.",
+            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | END to unload.",
             MoveOk ? "OK" : "FAIL",
-            EventsOk ? "OK" : "FAIL");
+            EventsOk ? "OK" : "FAIL",
+            ChatOk ? "OK" : "FAIL");
         Bridge.PrintChat(Banner);
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {
@@ -47,6 +100,8 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         }
 
         // Uninstall hooks first so game thread cannot race with Stop()/Shutdown().
+        g_ChatListener.store(nullptr, std::memory_order_release);
+        g_ExecCmdHook.Reset();
         EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();

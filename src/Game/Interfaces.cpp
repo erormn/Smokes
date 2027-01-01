@@ -48,6 +48,7 @@ bool Cs2GameBridge::Initialize() noexcept {
         }
     }
     m_ExecuteClientCmdFn = FindModulePattern(L"engine2.dll", PatternTable::kExecuteClientCmd);
+    m_GetLocalPawnFn = FindModulePattern(L"client.dll", PatternTable::kGetLocalPawn);
     if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
         auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
         if (VTable != nullptr) {
@@ -65,6 +66,7 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_EngineClient = nullptr;
     m_GameEventManager = nullptr;
     m_ExecuteClientCmdFn = nullptr;
+    m_GetLocalPawnFn = nullptr;
     m_Tier0MsgFn = nullptr;
     m_ClientBase = 0;
     m_Initialized = false;
@@ -108,11 +110,15 @@ void Cs2GameBridge::PrintChat(std::string_view Msg) noexcept {
 }
 
 Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {
-    if (m_ClientBase == 0) {
-        return Vec3{};
+    std::uintptr_t PawnPtr = 0;
+    if (m_GetLocalPawnFn != nullptr) {
+        using GetLocalPawnFn = void*(__fastcall*)(int);
+        PawnPtr = reinterpret_cast<std::uintptr_t>(
+            reinterpret_cast<GetLocalPawnFn>(m_GetLocalPawnFn)(0));
+    } else if (m_ClientBase != 0) {
+        PawnPtr =
+            *reinterpret_cast<const std::uintptr_t*>(m_ClientBase + PatternTable::kLocalPlayerPawnRva);
     }
-    const auto PawnPtr =
-        *reinterpret_cast<const std::uintptr_t*>(m_ClientBase + PatternTable::kLocalPlayerPawnRva);
     if (PawnPtr == 0) {
         return Vec3{};
     }

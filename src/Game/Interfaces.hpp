@@ -18,11 +18,13 @@ public:
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
     [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
+    [[nodiscard]] void* GetExecuteClientCmdFn() const noexcept { return m_ExecuteClientCmdFn; }
 
 private:
     void* m_EngineClient = nullptr;
     void* m_GameEventManager = nullptr;
     void* m_ExecuteClientCmdFn = nullptr;
+    void* m_GetLocalPawnFn = nullptr;
     void* m_Tier0MsgFn = nullptr;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;

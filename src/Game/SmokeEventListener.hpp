@@ -80,6 +80,11 @@ public:
         if (Name == nullptr) {
             return;
         }
+        {
+            char Buf[128];
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] Event: %s", Name);
+            m_Bridge->PrintChat(Buf);
+        }
 
         if (std::strcmp(Name, "smokegrenade_detonate") == 0) {
             const float X = Event->GetFloat("x", 0.0f);
@@ -137,6 +142,10 @@ public:
                 break;
             }
             const Vec3 Origin = m_Bridge->GetPlayerPos();
+            if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
+                m_Bridge->PrintChat("[Smokes] Refusing !find: player origin read as (0,0,0).");
+                break;
+            }
             Optimizer::OptimizerConfig Cfg{};
             Cfg.Tolerance = Parsed.Tolerance;
             Cfg.Budget = Parsed.Budget;

@@ -52,8 +52,8 @@ TEST_CASE("TrialController drives state machine, timescale, and practice cvars",
 
     InputButtons Buttons{};
     Angle View{};
-    // Step through RESET -> AIM -> THROW -> FAST_FORWARD -> WAIT_DETONATE
-    for (int Tick = 0; Tick < 12; ++Tick) {
+    // Step through RESET (10t) -> AIM (16t) -> THROW (2t) -> FAST_FORWARD -> WAIT_DETONATE
+    for (int Tick = 0; Tick < 35; ++Tick) {
         Controller.OnTick(Buttons, View, 1.0f / 64.0f);
     }
     REQUIRE(Bridge.VelocityZeroCount >= 1);
@@ -94,7 +94,7 @@ TEST_CASE("TrialController prints no valid smoke when all trials time out", "[Ga
     // Guard against NaN/negative dt first
     Controller.OnTick(Buttons, View, -1.0f);
     Controller.OnTick(Buttons, View, std::numeric_limits<float>::quiet_NaN());
-    for (int Tick = 0; Tick < 25; ++Tick) {
+    for (int Tick = 0; Tick < 50; ++Tick) {
         Controller.OnTick(Buttons, View, 0.5f);
     }
     REQUIRE_FALSE(Controller.IsActive());

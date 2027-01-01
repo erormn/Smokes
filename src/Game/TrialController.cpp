@@ -11,7 +11,8 @@ namespace {
 constexpr float kFastTimescale = 10.0f;
 constexpr float kNormalTimescale = 1.0f;
 constexpr float kMaxFlightSeconds = 6.0f;
-constexpr int kResetSettleTicks = 2;
+constexpr int kResetSettleTicks = 10;
+constexpr int kPinPullTicks = 16;
 constexpr int kThrowReleaseTicks = 2;
 } // namespace
 
@@ -122,7 +123,7 @@ void TrialController::OnTick(
             std::snprintf(
                 Cmd,
                 sizeof(Cmd),
-                "setpos %.3f %.3f %.3f; setang %.4f %.4f 0; noclip 0; give weapon_smokegrenade; slot8",
+                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; noclip 0; give weapon_smokegrenade; use weapon_smokegrenade",
                 Spec.Origin.X,
                 Spec.Origin.Y,
                 Spec.Origin.Z,
@@ -139,11 +140,14 @@ void TrialController::OnTick(
         break;
     }
     case TrialState::Aim: {
-        // Prime pin pull before movement/release.
+        // Hold pin pull long enough for CS2 grenade prime animation before release.
         OutButtons.Attack = (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Attack2 = (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
-        m_State = (Spec.RunTicks > 0) ? TrialState::RunHold : TrialState::Throw;
-        m_StateTicks = 0;
+        ++m_StateTicks;
+        if (m_StateTicks >= kPinPullTicks) {
+            m_State = (Spec.RunTicks > 0) ? TrialState::RunHold : TrialState::Throw;
+            m_StateTicks = 0;
+        }
         break;
     }
     case TrialState::RunHold: {

@@ -24,6 +24,8 @@ struct PatternTable {
     static constexpr std::uintptr_t kUserCmdBaseOffset = 0x40;
     static constexpr std::uintptr_t kUserCmdButtonsValueOffset = 0x60;
 
+    static constexpr std::string_view kGetLocalPawn =
+        "48 83 EC ? 83 F9 ? 75 ? 48 8B 0D ? ? ? ? 48 8D 54 24 ? ? ? ? FF 90 ? ? ? ? ? ? 48 63 C1 4C 8D 05";
     static constexpr std::string_view kGameEventManagerPtr =
         "48 39 05 ? ? ? ? 48 89 0D";
     static constexpr std::string_view kGameEventManagerAddListener =
