@@ -16,32 +16,32 @@ TEST_CASE("ParseChatCommand handles all valid commands and defaults", "[Commands
     REQUIRE(ParseChatCommand("!help").Kind == CommandKind::Help);
     REQUIRE(ParseChatCommand("hello team").Kind == CommandKind::None);
 
-    const auto FindDefault = ParseChatCommand("!find");
-    REQUIRE(FindDefault.Kind == CommandKind::Find);
-    REQUIRE(FindDefault.Tolerance == Approx(25.0));
-    REQUIRE(FindDefault.Budget == 150);
+    const auto SearchDefault = ParseChatCommand("!search");
+    REQUIRE(SearchDefault.Kind == CommandKind::Search);
+    REQUIRE(SearchDefault.Tolerance == Approx(25.0));
+    REQUIRE(SearchDefault.Depth == 2);
 
-    const auto FindCustom = ParseChatCommand("!find 15.5");
-    REQUIRE(FindCustom.Kind == CommandKind::Find);
-    REQUIRE(FindCustom.Tolerance == Approx(15.5));
+    const auto SearchCustom = ParseChatCommand("!search 4");
+    REQUIRE(SearchCustom.Kind == CommandKind::Search);
+    REQUIRE(SearchCustom.Depth == 4);
 }
 
 TEST_CASE("ParseChatCommand rejects invalid numeric arguments cleanly", "[Commands]") {
-    const auto Bad1 = ParseChatCommand("!find -5 abc");
+    const auto Bad1 = ParseChatCommand("!search -5 abc");
     REQUIRE(Bad1.Kind == CommandKind::None);
     REQUIRE(!Bad1.Error.empty());
 
-    const auto Bad2 = ParseChatCommand("!find 0");
+    const auto Bad2 = ParseChatCommand("!search 0");
     REQUIRE(Bad2.Kind == CommandKind::None);
     REQUIRE(!Bad2.Error.empty());
 
-    const auto BadNan = ParseChatCommand("!find nan");
+    const auto BadFloat = ParseChatCommand("!search 2.5");
+    REQUIRE(BadFloat.Kind == CommandKind::None);
+    REQUIRE(!BadFloat.Error.empty());
+
+    const auto BadNan = ParseChatCommand("!search nan");
     REQUIRE(BadNan.Kind == CommandKind::None);
     REQUIRE(!BadNan.Error.empty());
-
-    const auto BadInf = ParseChatCommand("!find inf");
-    REQUIRE(BadInf.Kind == CommandKind::None);
-    REQUIRE(!BadInf.Error.empty());
 }
 
 TEST_CASE("FormatLineupSummary outputs setpos, setang, throw mode, and stability warning",

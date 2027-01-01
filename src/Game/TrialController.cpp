@@ -200,8 +200,9 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
 
         Optimizer::ParallelSearchConfig BgCfg{};
         BgCfg.Tolerance = Config.Tolerance;
-        BgCfg.BudgetPerSpot = 260;
+        BgCfg.BudgetPerSpot = (std::max)(100, Config.Budget);
         BgCfg.SpotRadius = 96.0f;
+        BgCfg.YawMarginDeg = Config.YawMarginDeg;
         BgCfg.MaxCandidates = 5;
         BgCfg.StaticOnly = Config.StaticOnly;
 

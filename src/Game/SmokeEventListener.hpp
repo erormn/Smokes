@@ -127,7 +127,7 @@ public:
             });
             break;
         }
-        case Commands::CommandKind::Find: {
+        case Commands::CommandKind::Search: {
             if (!m_Target.has_value()) {
                 m_Bridge->PrintChat(
                     "[Smokes] No target set. Press F2 (!pick) or type !target here");
@@ -136,12 +136,17 @@ public:
             const Vec3 Origin =
                 m_OriginOverride.has_value() ? *m_OriginOverride : m_Bridge->GetPlayerPos();
             if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
-                m_Bridge->PrintChat("[Smokes] Refusing !find: player origin read as (0,0,0).");
+                m_Bridge->PrintChat("[Smokes] Refusing !search: player origin read as (0,0,0).");
                 break;
             }
             Optimizer::OptimizerConfig Cfg{};
             Cfg.Tolerance = Parsed.Tolerance;
-            Cfg.Budget = 600;
+            Cfg.Budget =
+                (Parsed.Depth <= 10) ? (Parsed.Depth * 150) : (std::min)(Parsed.Depth, 2000);
+            if (Parsed.Depth >= 3) {
+                Cfg.YawMarginDeg = 65.0f;
+                Cfg.StaticOnly = false;
+            }
 
             if (m_Bridge->GetWorldTracer() != nullptr) {
                 m_Controller->StartSimSearch(Origin, *m_Target, Cfg);
@@ -174,7 +179,7 @@ public:
         }
         case Commands::CommandKind::Help:
             m_Bridge->PrintChat("[Smokes] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
-                                "!find [tol] | !demo | !stop | END=unload");
+                                "!search [ndepth] | !demo | !stop | END=unload");
             break;
         case Commands::CommandKind::None:
             break;

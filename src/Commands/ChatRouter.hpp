@@ -15,7 +15,7 @@ enum class CommandKind {
     SetTargetHere,
     Pick,
     PickOrigin,
-    Find,
+    Search,
     Stop,
     Demo,
     Status,
@@ -25,7 +25,7 @@ enum class CommandKind {
 struct ParsedCommand {
     CommandKind Kind = CommandKind::None;
     double Tolerance = 25.0;
-    int Budget = 150;
+    int Depth = 2;
     std::string Error;
 };
 

@@ -27,7 +27,7 @@ namespace {
     return Tokens;
 }
 
-[[nodiscard]] bool ParseDouble(std::string_view Token, double& Out) noexcept {
+[[nodiscard]] bool ParseInt(std::string_view Token, int& Out) noexcept {
     const auto [Ptr, Ec] = std::from_chars(Token.data(), Token.data() + Token.size(), Out);
     return Ec == std::errc{} && Ptr == Token.data() + Token.size();
 }
@@ -76,16 +76,16 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             }
             return Result;
         }
-        if (Cmd == "!find") {
+        if (Cmd == "!search") {
             if (Tokens.size() >= 2) {
-                double Tol = 0.0;
-                if (!ParseDouble(Tokens[1], Tol) || !std::isfinite(Tol) || Tol <= 0.0) {
-                    Result.Error = "Usage: !find [tolerance>0]";
+                int Depth = 0;
+                if (!ParseInt(Tokens[1], Depth) || Depth <= 0) {
+                    Result.Error = "Usage: !search [ndepth>0]";
                     return Result;
                 }
-                Result.Tolerance = Tol;
+                Result.Depth = Depth;
             }
-            Result.Kind = CommandKind::Find;
+            Result.Kind = CommandKind::Search;
             return Result;
         }
     } catch (...) {

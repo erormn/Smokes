@@ -12,6 +12,7 @@ struct ParallelSearchConfig {
     double Tolerance = 25.0;
     int BudgetPerSpot = 260;
     float SpotRadius = 96.0f;
+    float YawMarginDeg = 45.0f;
     int MaxCandidates = 5;
     int WorkerCount = 0;
     bool StaticOnly = true;

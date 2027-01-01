@@ -101,6 +101,7 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
             OptimizerConfig OptCfg{};
             OptCfg.Tolerance = Config.Tolerance;
             OptCfg.Budget = Config.BudgetPerSpot;
+            OptCfg.YawMarginDeg = Config.YawMarginDeg;
             OptCfg.StaticOnly = Config.StaticOnly;
 
             SmokeOptimizer Opt(Spots[Idx], Target, OptCfg);
