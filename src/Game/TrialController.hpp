@@ -53,6 +53,8 @@ public:
     GetOfflineTracer() const noexcept {
         return nullptr;
     }
+    [[nodiscard]] virtual std::string GetCurrentMapName() const noexcept { return {}; }
+    virtual bool LoadOfflineMap(std::string_view /*MapName*/) noexcept { return false; }
 };
 
 enum class TrialState {

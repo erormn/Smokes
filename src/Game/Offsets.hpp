@@ -12,6 +12,7 @@ struct PatternTable {
     // engine2.dll (Build 14184, cs2-sdk.com)
     static constexpr std::uintptr_t kEngineToClientRva = 0x541B38;
     static constexpr std::size_t kExecuteClientCmdVTableIndex = 51;
+    static constexpr std::size_t kGetLevelNameShortVTableIndex = 64;
     static constexpr std::string_view kExecuteClientCmd =
         "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 56 41 57 48 81 EC ? ? ? ? 0F 29 70 D8 "
         "41 0F B6 E9";

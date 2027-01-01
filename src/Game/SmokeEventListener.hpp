@@ -42,6 +42,7 @@ public:
         auto* AddListener = reinterpret_cast<AddListenerFn>(AddFn);
         const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", 0) != 0;
         const bool OkChat = AddListener(m_EventManager, this, "player_chat", 0) != 0;
+        (void)AddListener(m_EventManager, this, "server_spawn", 0);
         m_Registered = OkSmoke || OkChat;
         return m_Registered;
     }
@@ -73,6 +74,22 @@ public:
             const float Y = Event->GetFloat("y", 0.0f);
             const float Z = Event->GetFloat("z", 0.0f);
             OnSmokeDetonateEvent(X, Y, Z);
+            return;
+        }
+
+        if (std::strcmp(Name, "server_spawn") == 0) {
+            const char* MapName = Event->GetString("mapname", "");
+            if (MapName != nullptr && MapName[0] != '\0') {
+                if (m_Bridge->LoadOfflineMap(MapName)) {
+                    char Buf[192];
+                    std::snprintf(Buf, sizeof(Buf),
+                                  " \x01[SmokeFish] Loaded \x04%s\x01 BVH geometry into memory.",
+                                  MapName);
+                    m_Bridge->PrintHudChatOnly(Buf);
+                    m_Bridge->PrintConsoleOnly(std::string("[SmokeFish] Loaded ") + MapName +
+                                               " BVH geometry into memory.");
+                }
+            }
             return;
         }
 
