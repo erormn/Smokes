@@ -45,6 +45,7 @@ endif()
 add_library(SmokesCore STATIC
     src/Optimizer/GaussianProcess.cpp
     src/Optimizer/Acquisition.cpp
+    src/Optimizer/SmokeOptimizer.cpp
 )
 target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen SmokesWarnings)
@@ -62,6 +63,7 @@ if(SMOKES_BUILD_TESTS)
     add_executable(SmokesTests
         tests/TypesTests.cpp
         tests/GaussianProcessTests.cpp
+        tests/SmokeOptimizerTests.cpp
     )
     target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)
