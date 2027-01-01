@@ -64,6 +64,7 @@ private:
     SearchPhase m_Phase = SearchPhase::Searching;
     int m_TrialCount = 0;
     std::size_t m_LastModeIdx = 0;
+    std::size_t m_ActiveModeCount = 0;
 
     std::array<ModeState, 15> m_Modes{};
     std::optional<TrialResult> m_BestResult{};

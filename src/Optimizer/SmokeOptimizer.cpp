@@ -20,24 +20,55 @@ constexpr int kCandidatePoolSize = 128;
     return Move == MoveMode::Run || Move == MoveMode::RunJump;
 }
 
-[[nodiscard]] std::array<ThrowMode, 15> BuildPrioritizedModes() noexcept {
-    return {{
-        {ButtonMode::Lmb, MoveMode::Stand},
-        {ButtonMode::Lmb, MoveMode::Jump},
-        {ButtonMode::LmbRmb, MoveMode::Stand},
-        {ButtonMode::LmbRmb, MoveMode::Jump},
-        {ButtonMode::Rmb, MoveMode::Stand},
-        {ButtonMode::Rmb, MoveMode::Jump},
-        {ButtonMode::Lmb, MoveMode::WJump},
-        {ButtonMode::Lmb, MoveMode::Run},
-        {ButtonMode::Lmb, MoveMode::RunJump},
-        {ButtonMode::LmbRmb, MoveMode::WJump},
-        {ButtonMode::LmbRmb, MoveMode::Run},
-        {ButtonMode::LmbRmb, MoveMode::RunJump},
-        {ButtonMode::Rmb, MoveMode::WJump},
-        {ButtonMode::Rmb, MoveMode::Run},
-        {ButtonMode::Rmb, MoveMode::RunJump},
-    }};
+[[nodiscard]] std::vector<ThrowMode> BuildModesForDistance(Vec3 Origin, Vec3 Target,
+                                                           bool StaticOnly) {
+    const float Dx = Target.X - Origin.X;
+    const float Dy = Target.Y - Origin.Y;
+    const float HorizDist = std::hypot(Dx, Dy);
+    // Account for elevation drop (high-to-low throws travel farther than flat throws).
+    const float DropBonus = std::max(0.0f, Origin.Z - Target.Z) * 1.5f;
+    const float EffDist = std::max(0.0f, HorizDist - DropBonus);
+
+    std::vector<ThrowMode> Modes;
+    Modes.reserve(15);
+
+    if (EffDist > 1300.0f) {
+        Modes.push_back({ButtonMode::Lmb, MoveMode::Jump});
+        if (EffDist > 1750.0f) {
+            Modes.push_back({ButtonMode::Lmb, MoveMode::WJump});
+        }
+        if (EffDist <= 2150.0f) {
+            Modes.push_back({ButtonMode::Lmb, MoveMode::Stand});
+        }
+    } else {
+        Modes.push_back({ButtonMode::Lmb, MoveMode::Stand});
+        Modes.push_back({ButtonMode::Lmb, MoveMode::Jump});
+    }
+
+    if (EffDist <= 1700.0f) {
+        Modes.push_back({ButtonMode::LmbRmb, MoveMode::Stand});
+        Modes.push_back({ButtonMode::LmbRmb, MoveMode::Jump});
+    }
+    if (EffDist <= 1100.0f) {
+        Modes.push_back({ButtonMode::Rmb, MoveMode::Stand});
+        Modes.push_back({ButtonMode::Rmb, MoveMode::Jump});
+    }
+
+    if (!StaticOnly) {
+        if (EffDist <= 1750.0f) {
+            Modes.push_back({ButtonMode::Lmb, MoveMode::WJump});
+        }
+        Modes.push_back({ButtonMode::Lmb, MoveMode::Run});
+        Modes.push_back({ButtonMode::Lmb, MoveMode::RunJump});
+        Modes.push_back({ButtonMode::LmbRmb, MoveMode::WJump});
+        Modes.push_back({ButtonMode::LmbRmb, MoveMode::Run});
+        Modes.push_back({ButtonMode::LmbRmb, MoveMode::RunJump});
+        Modes.push_back({ButtonMode::Rmb, MoveMode::WJump});
+        Modes.push_back({ButtonMode::Rmb, MoveMode::Run});
+        Modes.push_back({ButtonMode::Rmb, MoveMode::RunJump});
+    }
+
+    return Modes;
 }
 
 // 2D/3D Halton quasi-random sequence in [0, 1] for deterministic warm-start.
@@ -60,16 +91,19 @@ SmokeOptimizer::SmokeOptimizer(Vec3 Origin, Vec3 Target, OptimizerConfig Config)
     const float Dy = Target.Y - Origin.Y;
     m_BaseYaw = NormalizeYaw(std::atan2(Dy, Dx) * kRadToDeg);
 
-    const auto Modes = BuildPrioritizedModes();
-    for (std::size_t I = 0; I < m_Modes.size(); ++I) {
+    const auto Modes = BuildModesForDistance(Origin, Target, Config.StaticOnly);
+    m_ActiveModeCount = std::min(Modes.size(), m_Modes.size());
+    for (std::size_t I = 0; I < m_ActiveModeCount; ++I) {
         m_Modes[I].Mode = Modes[I];
     }
-    m_Modes[0].Opened = true;
+    if (m_ActiveModeCount > 0) {
+        m_Modes[0].Opened = true;
+    }
 }
 
 std::size_t SmokeOptimizer::SelectModeIndex() noexcept {
     // Finish warm-start on any opened mode first.
-    for (std::size_t I = 0; I < m_Modes.size(); ++I) {
+    for (std::size_t I = 0; I < m_ActiveModeCount; ++I) {
         if (m_Modes[I].Opened &&
             static_cast<int>(m_Modes[I].Samples.size()) < m_Config.WarmStartPerMode) {
             return I;
@@ -77,25 +111,24 @@ std::size_t SmokeOptimizer::SelectModeIndex() noexcept {
     }
 
     // Lazily open next mode if we've spent enough trials on current modes without hitting.
-    const std::size_t MaxModes = m_Config.StaticOnly ? 6u : m_Modes.size();
     std::size_t OpenedCount = 0;
-    for (const auto& M : m_Modes) {
-        if (M.Opened) {
+    for (std::size_t I = 0; I < m_ActiveModeCount; ++I) {
+        if (m_Modes[I].Opened) {
             ++OpenedCount;
         }
     }
-    if (OpenedCount < MaxModes &&
+    if (OpenedCount < m_ActiveModeCount &&
         m_TrialCount >= static_cast<int>(OpenedCount) * (m_Config.WarmStartPerMode + 8)) {
         m_Modes[OpenedCount].Opened = true;
         return OpenedCount;
     }
 
-    // UCB1 over opened modes (reward = -min(BestLoss, 2000) / 2000).
+    // UCB1 over opened modes (reward = 1 - min(BestLoss, 2000) / 2000).
     std::size_t BestIdx = 0;
     double BestScore = -std::numeric_limits<double>::infinity();
     const double LogTotal = std::log(static_cast<double>(std::max(1, m_TrialCount)) + 1.0);
 
-    for (std::size_t I = 0; I < m_Modes.size(); ++I) {
+    for (std::size_t I = 0; I < m_ActiveModeCount; ++I) {
         if (!m_Modes[I].Opened) {
             continue;
         }

@@ -75,3 +75,34 @@ TEST_CASE("SmokeOptimizer wraps yaw cleanly across +-180 degrees", "[Optimizer]"
     }
     REQUIRE(Opt.GetTrialCount() == 10);
 }
+
+TEST_CASE("SmokeOptimizer prioritizes LMB+Jump and enables WJump at long range", "[Optimizer]") {
+    const Vec3 Origin{0.0f, 0.0f, 0.0f};
+    const Vec3 Target{2300.0f, 0.0f, 0.0f};
+    OptimizerConfig Cfg{};
+    Cfg.Budget = 60;
+    Cfg.StaticOnly = true;
+
+    SmokeOptimizer Opt(Origin, Target, Cfg);
+    const auto First = Opt.SuggestNext();
+    REQUIRE(First.has_value());
+    REQUIRE(First->Mode.Button == ButtonMode::Lmb);
+    REQUIRE(First->Mode.Move == MoveMode::Jump);
+    Opt.Observe(TrialResult{*First, Vec3{1800.0f, 0.0f, 0.0f}, 500.0, false});
+
+    bool SawWJump = false;
+    bool SawRmb = false;
+    for (int I = 1; I < 40; ++I) {
+        const auto Next = Opt.SuggestNext();
+        REQUIRE(Next.has_value());
+        if (Next->Mode.Button == ButtonMode::Lmb && Next->Mode.Move == MoveMode::WJump) {
+            SawWJump = true;
+        }
+        if (Next->Mode.Button == ButtonMode::Rmb || Next->Mode.Button == ButtonMode::LmbRmb) {
+            SawRmb = true;
+        }
+        Opt.Observe(TrialResult{*Next, Vec3{1800.0f, 0.0f, 0.0f}, 500.0, false});
+    }
+    REQUIRE(SawWJump);
+    REQUIRE_FALSE(SawRmb);
+}

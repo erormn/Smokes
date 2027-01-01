@@ -222,7 +222,7 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     m_Bridge.SetTimescale(kNormalTimescale);
     char Cmd[224];
     std::snprintf(
-        Cmd, sizeof(Cmd), "sv_cheats 1; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+        Cmd, sizeof(Cmd), "sv_cheats 1; noclip 0; setpos %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
         Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z, Spec.ViewAngle.Pitch, Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
 }
