@@ -38,13 +38,23 @@ void TrialController::StartSearch(
 
 void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     std::scoped_lock Lock(m_Mutex);
-    m_IsDemo = true;
-    m_CurrentSpec = Spec;
-    m_State = TrialState::Reset;
-    m_StateTicks = 0;
-    m_FlightElapsed = 0.0f;
+    m_State = TrialState::Idle;
+    m_IsDemo = false;
+    m_CurrentSpec.reset();
+    m_Bridge.SetMouseButtons(false, false);
     m_Bridge.SetTimescale(kNormalTimescale);
-    m_Bridge.PrintChat("[Smokes] Replaying best lineup...");
+    char Cmd[192];
+    std::snprintf(
+        Cmd,
+        sizeof(Cmd),
+        "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+        Spec.Origin.X,
+        Spec.Origin.Y,
+        Spec.Origin.Z,
+        Spec.ViewAngle.Pitch,
+        Spec.ViewAngle.Yaw);
+    m_Bridge.ExecuteCommand(Cmd);
+    m_Bridge.PrintChat("[Smokes] Teleported & aimed at best lineup (throw manually to test).");
 }
 
 void TrialController::Stop() noexcept {

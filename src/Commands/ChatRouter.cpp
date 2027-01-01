@@ -151,7 +151,7 @@ std::string FormatLineupSummary(
     std::snprintf(
         Buf,
         sizeof(Buf),
-        "[Smokes] Best dist: %.1fu | Mode: %s (run=%dt) | setpos %.2f %.2f %.2f; setang %.3f %.3f 0%s",
+        "[Smokes] Best dist: %.1fu | Mode: %s (run=%dt) | setpos_exact %.2f %.2f %.2f; setang %.3f %.3f 0%s",
         Best.Loss,
         ModeStr.c_str(),
         Best.Spec.RunTicks,
