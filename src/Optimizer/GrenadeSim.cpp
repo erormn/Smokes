@@ -13,7 +13,8 @@ constexpr float kGravity = 800.0f * 0.4f; // sv_gravity * 0.4
 constexpr float kEyeHeight = 64.0f;
 constexpr float kElasticity = 0.45f;
 constexpr float kHullHalfExtent = 2.0f;
-constexpr float kBloomSpeedThreshold = 20.0f;
+constexpr float kBloomSpeedThreshold = 80.0f;
+constexpr float kFloorFriction = 0.55f;
 
 [[nodiscard]] float Dot(Vec3 A, Vec3 B) noexcept {
     return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
@@ -41,7 +42,7 @@ std::optional<Vec3> SimulateSmoke(
         Ratio = 0.0f;
     }
     const float Strength = 0.3f + 0.7f * Ratio;
-    const float ThrowSpeed = 750.0f * Strength;
+    const float ThrowSpeed = 675.0f * Strength;
 
     // CS2 pitch adjustment: pitches slightly upward relative to crosshair.
     float AdjPitch = Spec.ViewAngle.Pitch;
@@ -102,8 +103,8 @@ std::optional<Vec3> SimulateSmoke(
             Vel.Z -= (1.0f + kElasticity) * Vn * Hit.Normal.Z;
 
             if (Hit.Normal.Z > 0.7f) {
-                Vel.X *= 0.85f;
-                Vel.Y *= 0.85f;
+                Vel.X *= kFloorFriction;
+                Vel.Y *= kFloorFriction;
                 if (Length(Vel) < kBloomSpeedThreshold) {
                     return Pos;
                 }
