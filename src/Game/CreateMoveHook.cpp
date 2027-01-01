@@ -2,11 +2,13 @@
 
 #include "Game/Offsets.hpp"
 
+#include <thread>
+
 namespace Smokes::Game {
 
 bool CreateMoveHook::Install(TrialController* Controller) noexcept {
-    s_Controller = Controller;
-    s_Instance = this;
+    s_Controller.store(Controller, std::memory_order_release);
+    s_Instance.store(this, std::memory_order_release);
     void* Target = FindModulePattern(L"client.dll", PatternTable::kCreateMove);
     if (Target == nullptr) {
         return false;
@@ -16,21 +18,28 @@ bool CreateMoveHook::Install(TrialController* Controller) noexcept {
 
 void CreateMoveHook::Uninstall() noexcept {
     m_Hook.Reset();
-    s_Controller = nullptr;
-    s_Instance = nullptr;
+    s_Controller.store(nullptr, std::memory_order_release);
+    s_Instance.store(nullptr, std::memory_order_release);
+    while (s_InFlight.load(std::memory_order_acquire) > 0) {
+        std::this_thread::yield();
+    }
 }
 
 bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexcept {
+    s_InFlight.fetch_add(1, std::memory_order_acq_rel);
+    auto* Inst = s_Instance.load(std::memory_order_acquire);
     using OrigFn = bool(__fastcall*)(void*, int, bool);
-    const bool Result = (s_Instance != nullptr && s_Instance->m_Hook.IsActive())
-                            ? s_Instance->m_Hook.GetOriginal<OrigFn>()(Input, Slot, Active)
+    const bool Result = (Inst != nullptr && Inst->m_Hook.IsActive())
+                            ? Inst->m_Hook.GetOriginal<OrigFn>()(Input, Slot, Active)
                             : false;
 
-    if (s_Controller != nullptr && s_Controller->IsActive()) {
+    if (auto* Ctrl = s_Controller.load(std::memory_order_acquire);
+        Ctrl != nullptr && Ctrl->IsActive()) {
         InputButtons Buttons{};
         Angle View{};
-        s_Controller->OnTick(Buttons, View, 1.0f / 64.0f);
+        Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
     }
+    s_InFlight.fetch_sub(1, std::memory_order_acq_rel);
     return Result;
 }
 

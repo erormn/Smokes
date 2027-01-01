@@ -14,7 +14,9 @@ double GaussianProcess::ComputeMatern32(
     const Eigen::VectorXd& A,
     const Eigen::VectorXd& B) const noexcept {
     const double Dist = (A - B).norm();
-    const double Scaled = kSqrt3 * Dist / std::max(m_LengthScale, 1e-6);
+    const double LengthScale =
+        (std::isfinite(m_LengthScale) && m_LengthScale > 1e-6) ? m_LengthScale : 1e-6;
+    const double Scaled = kSqrt3 * Dist / LengthScale;
     return (1.0 + Scaled) * std::exp(-Scaled);
 }
 
@@ -36,19 +38,22 @@ bool GaussianProcess::Fit(
     m_TrainX.resize(D, N);
     Eigen::VectorXd Y(N);
     for (Eigen::Index I = 0; I < N; ++I) {
-        if (Samples[static_cast<std::size_t>(I)].size() != D) {
+        const auto& Sample = Samples[static_cast<std::size_t>(I)];
+        const double Loss = Losses[static_cast<std::size_t>(I)];
+        if (Sample.size() != D || !Sample.allFinite() || !std::isfinite(Loss)) {
             m_IsFitted = false;
             return false;
         }
-        m_TrainX.col(I) = Samples[static_cast<std::size_t>(I)];
-        Y(I) = Losses[static_cast<std::size_t>(I)];
+        m_TrainX.col(I) = Sample;
+        Y(I) = Loss;
     }
 
     m_MeanOffset = Y.mean();
     const Eigen::VectorXd YCentered = Y.array() - m_MeanOffset;
 
     Eigen::MatrixXd K(N, N);
-    const double Jitter = std::max(m_NoiseVar, kMinNoiseVar);
+    const double Jitter =
+        (std::isfinite(m_NoiseVar) && m_NoiseVar > kMinNoiseVar) ? m_NoiseVar : kMinNoiseVar;
     for (Eigen::Index I = 0; I < N; ++I) {
         K(I, I) = 1.0 + Jitter;
         for (Eigen::Index J = I + 1; J < N; ++J) {

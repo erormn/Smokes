@@ -43,10 +43,15 @@ bool HasInsecureFlag(std::wstring_view CommandLine) noexcept {
                 ++Pos;
             }
             const auto Token = CommandLine.substr(Start, Pos - Start);
-            if (EqualsIgnoreCase(Token, L"-insecure")) {
+            if (Pos < CommandLine.size()) {
+                ++Pos;
+            }
+            const bool AtBoundary =
+                (Pos >= CommandLine.size() || std::iswspace(CommandLine[Pos]) != 0);
+            if (AtBoundary && EqualsIgnoreCase(Token, L"-insecure")) {
                 return true;
             }
-            if (Pos < CommandLine.size()) {
+            while (Pos < CommandLine.size() && std::iswspace(CommandLine[Pos]) == 0) {
                 ++Pos;
             }
         } else {

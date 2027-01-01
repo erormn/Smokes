@@ -1,6 +1,7 @@
 #include "Commands/ChatRouter.hpp"
 
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -70,7 +71,7 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
         if (Cmd == "!find") {
             if (Tokens.size() >= 2) {
                 double Tol = 0.0;
-                if (!ParseDouble(Tokens[1], Tol) || Tol <= 0.0) {
+                if (!ParseDouble(Tokens[1], Tol) || !std::isfinite(Tol) || Tol <= 0.0) {
                     Result.Error = "Usage: !find [tolerance>0] [budget>0]";
                     return Result;
                 }

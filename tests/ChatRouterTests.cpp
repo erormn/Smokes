@@ -34,6 +34,14 @@ TEST_CASE("ParseChatCommand rejects invalid numeric arguments cleanly", "[Comman
     const auto Bad2 = ParseChatCommand("!find 0");
     REQUIRE(Bad2.Kind == CommandKind::None);
     REQUIRE(!Bad2.Error.empty());
+
+    const auto BadNan = ParseChatCommand("!find nan");
+    REQUIRE(BadNan.Kind == CommandKind::None);
+    REQUIRE(!BadNan.Error.empty());
+
+    const auto BadInf = ParseChatCommand("!find inf");
+    REQUIRE(BadInf.Kind == CommandKind::None);
+    REQUIRE(!BadInf.Error.empty());
 }
 
 TEST_CASE("FormatLineupSummary outputs setpos, setang, throw mode, and stability warning", "[Commands]") {

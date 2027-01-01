@@ -35,8 +35,9 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
             ::Sleep(50);
         }
 
-        Controller.Stop();
+        // Uninstall hook first so game thread cannot race with Stop()/Shutdown().
         MoveHook.Uninstall();
+        Controller.Stop();
         Bridge.Shutdown();
     }
 

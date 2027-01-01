@@ -2,15 +2,55 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <vector>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
 #include <TlHelp32.h>
+#include <winternl.h>
 
 namespace {
+
+using NtQueryInformationProcessFn = NTSTATUS(NTAPI*)(
+    HANDLE ProcessHandle,
+    ULONG ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength);
+
+constexpr ULONG kProcessCommandLineInformation = 60;
+
+[[nodiscard]] std::optional<std::wstring> QueryProcessCommandLine(HANDLE Proc) noexcept {
+    HMODULE Ntdll = ::GetModuleHandleW(L"ntdll.dll");
+    if (Ntdll == nullptr) {
+        return std::nullopt;
+    }
+    auto* NtQuery = reinterpret_cast<NtQueryInformationProcessFn>(
+        ::GetProcAddress(Ntdll, "NtQueryInformationProcess"));
+    if (NtQuery == nullptr) {
+        return std::nullopt;
+    }
+
+    ULONG Needed = 0;
+    NtQuery(Proc, kProcessCommandLineInformation, nullptr, 0, &Needed);
+    if (Needed < sizeof(UNICODE_STRING)) {
+        return std::nullopt;
+    }
+
+    std::vector<std::byte> Buffer(Needed);
+    if (NtQuery(Proc, kProcessCommandLineInformation, Buffer.data(), Needed, &Needed) != 0) {
+        return std::nullopt;
+    }
+    const auto* Us = reinterpret_cast<const UNICODE_STRING*>(Buffer.data());
+    if (Us->Buffer == nullptr || Us->Length == 0) {
+        return std::nullopt;
+    }
+    return std::wstring(Us->Buffer, Us->Length / sizeof(wchar_t));
+}
 
 [[nodiscard]] DWORD FindProcessId(const wchar_t* ProcessName) noexcept {
     HANDLE Snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -51,7 +91,7 @@ int wmain(int Argc, wchar_t* Argv[]) {
     }
 
     HANDLE Proc = ::OpenProcess(
-        PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION |
+        PROCESS_CREATE_THREAD | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_OPERATION |
             PROCESS_VM_WRITE | PROCESS_VM_READ,
         FALSE,
         Pid);
@@ -60,8 +100,17 @@ int wmain(int Argc, wchar_t* Argv[]) {
         return 1;
     }
 
-    const std::string PathStr = DllPath.string();
-    const std::size_t AllocSize = PathStr.size() + 1;
+    const auto CmdLine = QueryProcessCommandLine(Proc);
+    if (!CmdLine.has_value() || !Smokes::Core::HasInsecureFlag(*CmdLine)) {
+        std::fprintf(
+            stderr,
+            "[SmokesInjector] Refusing to inject: cs2.exe was not launched with -insecure.\n");
+        ::CloseHandle(Proc);
+        return 1;
+    }
+
+    const std::wstring PathW = DllPath.wstring();
+    const std::size_t AllocSize = (PathW.size() + 1) * sizeof(wchar_t);
     void* RemoteMem = ::VirtualAllocEx(
         Proc, nullptr, AllocSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (RemoteMem == nullptr) {
@@ -69,17 +118,37 @@ int wmain(int Argc, wchar_t* Argv[]) {
         return 1;
     }
 
-    ::WriteProcessMemory(Proc, RemoteMem, PathStr.c_str(), AllocSize, nullptr);
-    auto* LoadLib = reinterpret_cast<LPTHREAD_START_ROUTINE>(
-        ::GetProcAddress(::GetModuleHandleW(L"kernel32.dll"), "LoadLibraryA"));
-    HANDLE Thread = ::CreateRemoteThread(Proc, nullptr, 0, LoadLib, RemoteMem, 0, nullptr);
-    if (Thread != nullptr) {
-        ::WaitForSingleObject(Thread, 5000);
-        ::CloseHandle(Thread);
+    if (::WriteProcessMemory(Proc, RemoteMem, PathW.c_str(), AllocSize, nullptr) == 0) {
+        ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
+        ::CloseHandle(Proc);
+        return 1;
     }
 
-    ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
+    HMODULE Kernel32 = ::GetModuleHandleW(L"kernel32.dll");
+    auto* LoadLib = (Kernel32 != nullptr)
+                        ? reinterpret_cast<LPTHREAD_START_ROUTINE>(
+                              ::GetProcAddress(Kernel32, "LoadLibraryW"))
+                        : nullptr;
+    if (LoadLib == nullptr) {
+        ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
+        ::CloseHandle(Proc);
+        return 1;
+    }
+
+    HANDLE Thread = ::CreateRemoteThread(Proc, nullptr, 0, LoadLib, RemoteMem, 0, nullptr);
+    if (Thread == nullptr) {
+        std::fprintf(stderr, "[SmokesInjector] CreateRemoteThread failed (error %lu).\n", ::GetLastError());
+        ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
+        ::CloseHandle(Proc);
+        return 1;
+    }
+
+    const DWORD WaitRes = ::WaitForSingleObject(Thread, 5000);
+    ::CloseHandle(Thread);
+    if (WaitRes == WAIT_OBJECT_0) {
+        ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
+    }
     ::CloseHandle(Proc);
-    std::printf("[SmokesInjector] Injected %s into cs2.exe (PID %lu).\n", PathStr.c_str(), Pid);
+    std::printf("[SmokesInjector] Injected %s into cs2.exe (PID %lu).\n", DllPath.string().c_str(), Pid);
     return 0;
 }

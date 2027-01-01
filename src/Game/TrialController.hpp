@@ -4,6 +4,7 @@
 #include "Optimizer/SmokeOptimizer.hpp"
 
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string_view>
 
@@ -51,7 +52,10 @@ public:
     void OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept;
     void OnSmokeDetonated(Vec3 Pos) noexcept;
 
-    [[nodiscard]] bool IsActive() const noexcept { return m_State != TrialState::Idle; }
+    [[nodiscard]] bool IsActive() const noexcept {
+        std::scoped_lock Lock(m_Mutex);
+        return m_State != TrialState::Idle;
+    }
     [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
     [[nodiscard]] int GetTrialCount() const noexcept;
 
@@ -59,6 +63,7 @@ private:
     void BeginNextTrial() noexcept;
     void FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept;
 
+    mutable std::mutex m_Mutex;
     IGameBridge& m_Bridge;
     TrialState m_State = TrialState::Idle;
     bool m_IsDemo = false;

@@ -15,6 +15,7 @@ TEST_CASE("HasInsecureFlag requires exact -insecure token", "[Core]") {
     REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe"));
     REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe -insecure_fake"));
     REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe foo-insecure"));
+    REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe \"-insecure\"_fake"));
 }
 
 TEST_CASE("ScanPattern finds exact and wildcard byte sequences", "[Game]") {

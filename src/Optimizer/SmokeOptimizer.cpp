@@ -161,11 +161,6 @@ ThrowSpec SmokeOptimizer::SuggestForMode(ModeState& State) noexcept {
         return DecodePoint(Point, State.Mode);
     }
 
-    std::uniform_real_distribution<double> Uni(0.0, 1.0);
-    Eigen::VectorXd BestCand(Dim);
-    double BestEi = -1.0;
-
-    // Mix global candidates with local perturbations around mode's best sample.
     Eigen::VectorXd ModeBestX = State.Samples[0];
     double ModeBestY = State.Losses[0];
     for (std::size_t I = 1; I < State.Losses.size(); ++I) {
@@ -174,6 +169,10 @@ ThrowSpec SmokeOptimizer::SuggestForMode(ModeState& State) noexcept {
             ModeBestX = State.Samples[I];
         }
     }
+
+    std::uniform_real_distribution<double> Uni(0.0, 1.0);
+    Eigen::VectorXd BestCand = ModeBestX;
+    double BestEi = -1.0;
     std::normal_distribution<double> LocalNoise(0.0, 0.08);
 
     for (int C = 0; C < kCandidatePoolSize; ++C) {
@@ -191,7 +190,7 @@ ThrowSpec SmokeOptimizer::SuggestForMode(ModeState& State) noexcept {
         if (!Pred.has_value()) {
             continue;
         }
-        const double Ei = ExpectedImprovement(*Pred, State.BestLoss, 0.01);
+        const double Ei = ExpectedImprovement(*Pred, ModeBestY, 0.01);
         if (Ei > BestEi) {
             BestEi = Ei;
             BestCand = Cand;
@@ -266,11 +265,12 @@ void SmokeOptimizer::Observe(const TrialResult& Result) noexcept {
     // Cap timeout loss for GP numerical stability while preserving ordering.
     const double GpLoss = Result.TimedOut ? 2000.0 : std::min(Result.Loss, 2000.0);
     Mode.Losses.push_back(GpLoss);
-    if (Result.Loss < Mode.BestLoss) {
+    if (!Result.TimedOut && Result.Loss < Mode.BestLoss) {
         Mode.BestLoss = Result.Loss;
     }
 
-    if (!m_BestResult.has_value() || Result.Loss < m_BestResult->Loss) {
+    if (!Result.TimedOut &&
+        (!m_BestResult.has_value() || m_BestResult->TimedOut || Result.Loss < m_BestResult->Loss)) {
         m_BestResult = Result;
     }
 

@@ -2,6 +2,7 @@
 
 #include "Commands/ChatRouter.hpp"
 
+#include <cmath>
 #include <cstdio>
 
 namespace Smokes::Game {
@@ -18,7 +19,8 @@ void TrialController::StartSearch(
     Vec3 Origin,
     Vec3 Target,
     Optimizer::OptimizerConfig Config) noexcept {
-    Stop();
+    std::scoped_lock Lock(m_Mutex);
+    m_State = TrialState::Idle;
     m_Target = Target;
     m_IsDemo = false;
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
@@ -32,16 +34,18 @@ void TrialController::StartSearch(
 }
 
 void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
-    Stop();
+    std::scoped_lock Lock(m_Mutex);
     m_IsDemo = true;
     m_CurrentSpec = Spec;
     m_State = TrialState::Reset;
     m_StateTicks = 0;
     m_FlightElapsed = 0.0f;
+    m_Bridge.SetTimescale(kNormalTimescale);
     m_Bridge.PrintChat("[Smokes] Replaying best lineup...");
 }
 
 void TrialController::Stop() noexcept {
+    std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
     m_IsDemo = false;
     m_CurrentSpec.reset();
@@ -57,13 +61,17 @@ void TrialController::BeginNextTrial() noexcept {
     }
     const auto Next = m_Optimizer->SuggestNext();
     if (!Next.has_value()) {
-        if (const auto Best = m_Optimizer->GetBestResult(); Best.has_value()) {
+        if (const auto Best = m_Optimizer->GetBestResult();
+            Best.has_value() && !Best->TimedOut) {
             m_Bridge.PrintChat(
                 Commands::FormatLineupSummary(*Best, m_Optimizer->GetStabilityReport()));
         } else {
             m_Bridge.PrintChat("[Smokes] Search finished with no valid smoke.");
         }
-        Stop();
+        m_State = TrialState::Idle;
+        m_IsDemo = false;
+        m_CurrentSpec.reset();
+        m_Bridge.SetTimescale(kNormalTimescale);
         return;
     }
     m_CurrentSpec = Next;
@@ -75,11 +83,13 @@ void TrialController::BeginNextTrial() noexcept {
 void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept {
     m_Bridge.SetTimescale(kNormalTimescale);
     if (m_IsDemo) {
-        Stop();
+        m_State = TrialState::Idle;
+        m_IsDemo = false;
+        m_CurrentSpec.reset();
         return;
     }
     if (!m_Optimizer || !m_CurrentSpec.has_value()) {
-        Stop();
+        m_State = TrialState::Idle;
         return;
     }
 
@@ -94,6 +104,7 @@ void TrialController::OnTick(
     InputButtons& OutButtons,
     Angle& OutAngle,
     float DeltaTime) noexcept {
+    std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::Idle || !m_CurrentSpec.has_value()) {
         return;
     }
@@ -172,7 +183,9 @@ void TrialController::OnTick(
         break;
     }
     case TrialState::WaitDetonate: {
-        m_FlightElapsed += DeltaTime;
+        if (std::isfinite(DeltaTime) && DeltaTime > 0.0f) {
+            m_FlightElapsed += DeltaTime;
+        }
         if (m_FlightElapsed >= kMaxFlightSeconds) {
             FinishTrial(std::nullopt, true);
         }
@@ -184,6 +197,7 @@ void TrialController::OnTick(
 }
 
 void TrialController::OnSmokeDetonated(Vec3 Pos) noexcept {
+    std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::WaitDetonate || m_State == TrialState::FastForward) {
         FinishTrial(Pos, false);
     }

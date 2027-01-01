@@ -51,6 +51,15 @@ TEST_CASE("GaussianProcess handles duplicate samples without NaN or Cholesky fai
     REQUIRE(Pred->StdDev >= 0.0);
 }
 
+TEST_CASE("GaussianProcess rejects NaN or Inf inputs cleanly", "[Optimizer]") {
+    GaussianProcess Gp(1.0, 1e-4);
+    Eigen::VectorXd P(1);
+    P << 1.0;
+    std::vector<Eigen::VectorXd> Samples = {P};
+    std::vector<double> BadLosses = {std::numeric_limits<double>::quiet_NaN()};
+    REQUIRE_FALSE(Gp.Fit(Samples, BadLosses));
+}
+
 TEST_CASE("ExpectedImprovement handles zero std and prefers better mean", "[Optimizer]") {
     REQUIRE(ExpectedImprovement(Prediction{5.0, 0.0}, 10.0) == Approx(0.0));
 
