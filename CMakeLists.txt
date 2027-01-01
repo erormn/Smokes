@@ -31,7 +31,7 @@ FetchContent_MakeAvailable(minhook)
 
 add_library(SmokesWarnings INTERFACE)
 if(MSVC)
-    target_compile_options(SmokesWarnings INTERFACE /W4 /WX /permissive- /arch:AVX2 /Zc:__cplusplus)
+    target_compile_options(SmokesWarnings INTERFACE /W4 /WX /permissive- /arch:AVX2 /Zc:__cplusplus /external:anglebrackets /external:W0)
 else()
     target_compile_options(SmokesWarnings INTERFACE -Wall -Wextra -Werror -mavx2)
 endif()
@@ -42,9 +42,12 @@ if(SMOKES_USE_MKL)
     target_link_libraries(SmokesWarnings INTERFACE MKL::MKL)
 endif()
 
-add_library(SmokesCore INTERFACE)
-target_include_directories(SmokesCore INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(SmokesCore INTERFACE Eigen3::Eigen SmokesWarnings)
+add_library(SmokesCore STATIC
+    src/Optimizer/GaussianProcess.cpp
+    src/Optimizer/Acquisition.cpp
+)
+target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen SmokesWarnings)
 
 if(SMOKES_BUILD_TESTS)
     enable_testing()
@@ -58,6 +61,7 @@ if(SMOKES_BUILD_TESTS)
 
     add_executable(SmokesTests
         tests/TypesTests.cpp
+        tests/GaussianProcessTests.cpp
     )
     target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)
