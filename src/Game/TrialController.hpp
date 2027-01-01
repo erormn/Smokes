@@ -121,6 +121,8 @@ private:
     bool m_RefineImproved = false;
     int m_StabIdx = 0;
     int m_StabPassed = 0;
+    Angle m_StabNudgeDir{};
+    bool m_StabNudged = false;
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
     PickKind m_PickKind = PickKind::Target;

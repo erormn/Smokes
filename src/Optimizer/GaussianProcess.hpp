@@ -29,6 +29,7 @@ private:
     double m_LengthScale;
     double m_NoiseVar;
     double m_MeanOffset = 0.0;
+    double m_StdScale = 1.0;
     bool m_IsFitted = false;
     Eigen::MatrixXd m_TrainX;
     Eigen::VectorXd m_Alpha;

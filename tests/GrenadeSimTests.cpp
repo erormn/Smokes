@@ -69,3 +69,76 @@ TEST_CASE("RefineLineup tightens a coarse hit down to near-zero loss", "[Optimiz
     const TrialResult Refined = RefineLineup(Initial, *Target, Tracer, 40);
     REQUIRE(Refined.Loss < 10.0);
 }
+
+TEST_CASE("RefineLineup shifts fragile edge hit away from obstacle for stability", "[Optimizer]") {
+    // Flat floor + wall at Y = 0 for X in [150, 350] so throws with Yaw <= 0.1 deg clip the wall.
+    class EdgeWallTracer final : public IWorldTracer {
+    public:
+        [[nodiscard]] TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                         float HalfExtent) const noexcept override {
+            TraceHit Best{End, Vec3{0.0f, 0.0f, 1.0f}, 1.0f};
+            // Floor check
+            if (End.Z < HalfExtent) {
+                const float Dz = Start.Z - End.Z;
+                const float Frac =
+                    (Dz > 1e-5f) ? std::clamp((Start.Z - HalfExtent) / Dz, 0.0f, 1.0f) : 0.0f;
+                if (Frac < Best.Fraction) {
+                    Best = TraceHit{
+                        {Start.X + (End.X - Start.X) * Frac, Start.Y + (End.Y - Start.Y) * Frac,
+                         HalfExtent},
+                        Vec3{0.0f, 0.0f, 1.0f},
+                        Frac,
+                    };
+                }
+            }
+            // Wall at Y <= 0 for X in [150, 350]
+            if (Start.Y > 0.0f && End.Y <= 0.0f) {
+                const float Dy = Start.Y - End.Y;
+                const float Frac = (Dy > 1e-5f) ? std::clamp(Start.Y / Dy, 0.0f, 1.0f) : 0.0f;
+                const float HitX = Start.X + (End.X - Start.X) * Frac;
+                if (HitX >= 150.0f && HitX <= 350.0f && Frac < Best.Fraction) {
+                    Best = TraceHit{
+                        {HitX, 0.0f, Start.Z + (End.Z - Start.Z) * Frac},
+                        Vec3{0.0f, 1.0f, 0.0f},
+                        Frac,
+                    };
+                }
+            }
+            return Best;
+        }
+    };
+
+    EdgeWallTracer Tracer;
+    // Target is right at the wall edge: Yaw = -0.78 deg lands with 0.0u loss,
+    // but -0.2 deg yaw (-0.98 deg) clips the wall at Y=0 and fails!
+    // Shifting slightly to Yaw = -0.5 deg stays well within 25u AND passes 4/4 stability.
+    ThrowSpec EdgeSpec{};
+    EdgeSpec.Origin = Vec3{0.0f, 5.0f, 0.0f};
+    EdgeSpec.ViewAngle = Angle{-28.0f, -0.78f};
+    EdgeSpec.Mode = ThrowMode{ButtonMode::Lmb, MoveMode::Stand};
+    const auto Target = SimulateSmoke(EdgeSpec, Tracer);
+    REQUIRE(Target.has_value());
+
+    // Verify EdgeSpec itself is fragile (at least one +-0.2 deg neighbor fails > 37.5u).
+    ThrowSpec FragileCheck = EdgeSpec;
+    FragileCheck.ViewAngle.Yaw -= 0.2f;
+    const auto FragileLand = SimulateSmoke(FragileCheck, Tracer);
+    REQUIRE((!FragileLand.has_value() || ComputeLoss(*FragileLand, *Target) > 37.5));
+
+    const TrialResult Initial{EdgeSpec, Target, 0.0, false};
+    const TrialResult Refined = RefineLineup(Initial, *Target, Tracer, 40);
+    // All 4 +-0.2 deg perturbations should pass within 25u * 1.5 = 37.5u.
+    const Angle Offs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
+    int Passed = 0;
+    for (const auto& Off : Offs) {
+        ThrowSpec P = Refined.Spec;
+        P.ViewAngle.Pitch += Off.Pitch;
+        P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
+        if (const auto L = SimulateSmoke(P, Tracer);
+            L.has_value() && ComputeLoss(*L, *Target) <= 37.5) {
+            ++Passed;
+        }
+    }
+    REQUIRE(Refined.Loss <= 25.0);
+    REQUIRE(Passed == 4);
+}

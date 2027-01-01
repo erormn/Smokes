@@ -115,7 +115,7 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
 }
 
 TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWorldTracer& Tracer,
-                         int MaxEvals) noexcept {
+                         int MaxEvals, double Tolerance) noexcept {
     TrialResult Best = InitialBest;
     if (Best.TimedOut) {
         return Best;
@@ -157,6 +157,61 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             StepYaw *= 0.5f;
         }
     }
+
+    // Stability-centering pass: if Best is within Tolerance but any +-0.2 deg neighbor fails,
+    // nudge away from the failing direction while keeping center loss <= Tolerance.
+    if (Best.Loss <= Tolerance) {
+        const double StabLimit = Tolerance * 1.5;
+        const Angle StabOffs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
+        auto EvalStability = [&](const ThrowSpec& Spec, int& OutPassed,
+                                 Angle& OutNudgeDir) noexcept {
+            OutPassed = 0;
+            OutNudgeDir = Angle{0.0f, 0.0f};
+            for (const auto& Off : StabOffs) {
+                ThrowSpec P = Spec;
+                P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
+                const auto L = SimulateSmoke(P, Tracer);
+                if (L.has_value() && ComputeLoss(*L, Target) <= StabLimit) {
+                    ++OutPassed;
+                } else {
+                    OutNudgeDir.Pitch -= Off.Pitch;
+                    OutNudgeDir.Yaw -= Off.Yaw;
+                }
+            }
+        };
+
+        int BestPassed = 0;
+        Angle NudgeDir{};
+        EvalStability(Best.Spec, BestPassed, NudgeDir);
+        if (BestPassed < 4 && (NudgeDir.Pitch != 0.0f || NudgeDir.Yaw != 0.0f)) {
+            for (const float Scale : {1.25f, 2.0f, 3.0f}) {
+                ThrowSpec Cand = Best.Spec;
+                Cand.ViewAngle.Pitch =
+                    std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 10.0f);
+                Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + NudgeDir.Yaw * Scale);
+                const auto Landing = SimulateSmoke(Cand, Tracer);
+                if (!Landing.has_value()) {
+                    continue;
+                }
+                const double Loss = ComputeLoss(*Landing, Target);
+                if (Loss > Tolerance) {
+                    continue;
+                }
+                int CandPassed = 0;
+                Angle UnusedDir{};
+                EvalStability(Cand, CandPassed, UnusedDir);
+                if (CandPassed > BestPassed) {
+                    Best = TrialResult{Cand, Landing, Loss, false};
+                    BestPassed = CandPassed;
+                    if (BestPassed == 4) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     return Best;
 }
 

@@ -47,7 +47,7 @@ private:
         std::vector<Eigen::VectorXd> Samples;
         std::vector<double> Losses;
         double BestLoss = kTimeoutLoss;
-        GaussianProcess Gp{0.35, 1e-3};
+        GaussianProcess Gp{0.12, 1e-3};
     };
 
     [[nodiscard]] std::size_t SelectModeIndex() noexcept;

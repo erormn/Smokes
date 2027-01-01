@@ -48,6 +48,9 @@ bool GaussianProcess::Fit(std::span<const Eigen::VectorXd> Samples,
 
     m_MeanOffset = Y.mean();
     const Eigen::VectorXd YCentered = Y.array() - m_MeanOffset;
+    const double RawStd = std::sqrt(YCentered.squaredNorm() / static_cast<double>(N));
+    m_StdScale = (std::isfinite(RawStd) && RawStd > 1e-6) ? RawStd : 1.0;
+    const Eigen::VectorXd YNorm = YCentered / m_StdScale;
 
     Eigen::MatrixXd K(N, N);
     const double Jitter =
@@ -72,7 +75,7 @@ bool GaussianProcess::Fit(std::span<const Eigen::VectorXd> Samples,
         }
     }
 
-    m_Alpha = m_Cholesky.solve(YCentered);
+    m_Alpha = m_Cholesky.solve(YNorm);
     m_IsFitted = true;
     return true;
 }
@@ -88,10 +91,10 @@ std::optional<Prediction> GaussianProcess::Predict(const Eigen::VectorXd& Point)
         KStar(I) = ComputeMatern32(Point, m_TrainX.col(I));
     }
 
-    const double Mean = m_MeanOffset + KStar.dot(m_Alpha);
+    const double Mean = m_MeanOffset + m_StdScale * KStar.dot(m_Alpha);
     const Eigen::VectorXd V = m_Cholesky.matrixL().solve(KStar);
     const double Var = std::max(0.0, 1.0 - V.squaredNorm());
-    return Prediction{Mean, std::sqrt(Var)};
+    return Prediction{Mean, m_StdScale * std::sqrt(Var)};
 }
 
 } // namespace Smokes::Optimizer

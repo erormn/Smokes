@@ -155,7 +155,13 @@ ThrowSpec SmokeOptimizer::SuggestForMode(ModeState& State) noexcept {
         return DecodePoint(Point, State.Mode);
     }
 
-    if (!State.Gp.Fit(State.Samples, State.Losses)) {
+    std::vector<double> LogLosses;
+    LogLosses.reserve(State.Losses.size());
+    for (double L : State.Losses) {
+        LogLosses.push_back(std::log1p(std::max(0.0, L)));
+    }
+
+    if (!State.Gp.Fit(State.Samples, LogLosses)) {
         std::uniform_real_distribution<double> Dist(0.0, 1.0);
         Eigen::VectorXd Point(Dim);
         for (int D = 0; D < Dim; ++D) {
@@ -165,10 +171,10 @@ ThrowSpec SmokeOptimizer::SuggestForMode(ModeState& State) noexcept {
     }
 
     Eigen::VectorXd ModeBestX = State.Samples[0];
-    double ModeBestY = State.Losses[0];
-    for (std::size_t I = 1; I < State.Losses.size(); ++I) {
-        if (State.Losses[I] < ModeBestY) {
-            ModeBestY = State.Losses[I];
+    double ModeBestY = LogLosses[0];
+    for (std::size_t I = 1; I < LogLosses.size(); ++I) {
+        if (LogLosses[I] < ModeBestY) {
+            ModeBestY = LogLosses[I];
             ModeBestX = State.Samples[I];
         }
     }

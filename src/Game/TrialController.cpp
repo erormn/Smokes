@@ -174,6 +174,8 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
     m_RefineImproved = false;
     m_StabIdx = 0;
     m_StabPassed = 0;
+    m_StabNudgeDir = Angle{};
+    m_StabNudged = false;
     m_SimStartTime = std::chrono::steady_clock::now();
     m_CurrentSpec.reset();
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
@@ -337,6 +339,8 @@ void TrialController::StepSimSearch() noexcept {
             if (m_RefineEvals >= kRefineMaxEvals || m_RefineStep < 0.05f) {
                 m_StabIdx = 0;
                 m_StabPassed = 0;
+                m_StabNudgeDir = Angle{};
+                m_StabNudged = false;
                 m_SimStage = SimStage::Stability;
             } else {
                 const Angle Offsets[4] = {
@@ -382,9 +386,42 @@ void TrialController::StepSimSearch() noexcept {
             if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
                 L.has_value() && ComputeLoss(*L, m_Target) <= m_SimConfig.Tolerance * 1.5) {
                 ++m_StabPassed;
+            } else {
+                m_StabNudgeDir.Pitch -= StabOffs[m_StabIdx].Pitch;
+                m_StabNudgeDir.Yaw -= StabOffs[m_StabIdx].Yaw;
             }
             ++m_StabIdx;
             if (m_StabIdx >= 4) {
+                if (!m_StabNudged && m_StabPassed < 4 &&
+                    m_SimRefined.Loss <= m_SimConfig.Tolerance &&
+                    (m_StabNudgeDir.Pitch != 0.0f || m_StabNudgeDir.Yaw != 0.0f)) {
+                    m_StabNudged = true;
+                    ThrowSpec Nudged = m_SimRefined.Spec;
+                    Nudged.ViewAngle.Pitch = std::clamp(
+                        Nudged.ViewAngle.Pitch + m_StabNudgeDir.Pitch * 1.5f, -89.0f, 10.0f);
+                    Nudged.ViewAngle.Yaw =
+                        NormalizeYaw(Nudged.ViewAngle.Yaw + m_StabNudgeDir.Yaw * 1.5f);
+                    if (const auto NL = Optimizer::SimulateSmoke(Nudged, *Tracer);
+                        NL.has_value() && ComputeLoss(*NL, m_Target) <= m_SimConfig.Tolerance) {
+                        int NudgedPassed = 0;
+                        for (const auto& Off : StabOffs) {
+                            ThrowSpec NP = Nudged;
+                            NP.ViewAngle.Pitch =
+                                std::clamp(NP.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                            NP.ViewAngle.Yaw = NormalizeYaw(NP.ViewAngle.Yaw + Off.Yaw);
+                            if (const auto L2 = Optimizer::SimulateSmoke(NP, *Tracer);
+                                L2.has_value() &&
+                                ComputeLoss(*L2, m_Target) <= m_SimConfig.Tolerance * 1.5) {
+                                ++NudgedPassed;
+                            }
+                        }
+                        if (NudgedPassed > m_StabPassed) {
+                            m_SimRefined =
+                                TrialResult{Nudged, NL, ComputeLoss(*NL, m_Target), false};
+                            m_StabPassed = NudgedPassed;
+                        }
+                    }
+                }
                 FinishSimSearch();
                 return;
             }

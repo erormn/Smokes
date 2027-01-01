@@ -70,3 +70,24 @@ TEST_CASE("ExpectedImprovement handles zero std and prefers better mean", "[Opti
     REQUIRE(EiBetter > EiWorse);
     REQUIRE(EiBetter > 0.0);
 }
+
+TEST_CASE("GaussianProcess scales predictive StdDev with target Y variance", "[Optimizer]") {
+    GaussianProcess Gp(0.15, 1e-3);
+    std::vector<Eigen::VectorXd> Samples;
+    std::vector<double> Losses = {100.0, 500.0, 1200.0, 2000.0};
+    for (double X : {0.0, 0.25, 0.5, 1.0}) {
+        Eigen::VectorXd V(1);
+        V << X;
+        Samples.push_back(V);
+    }
+
+    REQUIRE(Gp.Fit(Samples, Losses));
+
+    Eigen::VectorXd Far(1);
+    Far << 0.75;
+    auto PredFar = Gp.Predict(Far);
+    REQUIRE(PredFar.has_value());
+    // Unscaled GP returns StdDev <= 1.0 even though Y spans 100..2000 (std ~730).
+    REQUIRE(PredFar->StdDev > 50.0);
+    REQUIRE(ExpectedImprovement(*PredFar, 100.0) > 0.1);
+}
