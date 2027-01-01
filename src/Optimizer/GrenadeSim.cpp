@@ -11,10 +11,11 @@ constexpr float kTickDt = 1.0f / 64.0f;
 constexpr int kMaxTicks = 64 * 10;
 constexpr float kGravity = 800.0f * 0.4f; // sv_gravity * 0.4
 constexpr float kEyeHeight = 64.0f;
-constexpr float kElasticity = 0.45f;
+constexpr float kElasticity = 0.434375f;
+constexpr float kTangentialScale = 0.49375f;
 constexpr float kHullHalfExtent = 2.0f;
-constexpr float kBloomSpeedThreshold = 80.0f;
-constexpr float kFloorFriction = 0.55f;
+constexpr float kBloomSpeedThreshold = 20.0f;
+constexpr float kPitchOffsetDeg = 9.75f;
 
 [[nodiscard]] float Dot(Vec3 A, Vec3 B) noexcept {
     return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
@@ -42,11 +43,10 @@ std::optional<Vec3> SimulateSmoke(
         Ratio = 0.0f;
     }
     const float Strength = 0.3f + 0.7f * Ratio;
-    const float ThrowSpeed = 675.0f * Strength;
+    const float ThrowSpeed = 630.0f * Strength;
 
-    // CS2 pitch adjustment: pitches slightly upward relative to crosshair.
     float AdjPitch = Spec.ViewAngle.Pitch;
-    AdjPitch -= (90.0f - std::abs(AdjPitch)) * (10.0f / 90.0f);
+    AdjPitch -= (90.0f - std::abs(AdjPitch)) * (kPitchOffsetDeg / 90.0f);
 
     const Vec3 Forward = AngleToForward(AdjPitch, Spec.ViewAngle.Yaw);
     const float YawRad = Spec.ViewAngle.Yaw * kDegToRad;
@@ -56,7 +56,7 @@ std::optional<Vec3> SimulateSmoke(
     if (Spec.Mode.Move == MoveMode::Jump ||
         Spec.Mode.Move == MoveMode::WJump ||
         Spec.Mode.Move == MoveMode::RunJump) {
-        PlayerVel.Z = 301.993377f;
+        PlayerVel.Z = 280.0f; // * 1.25 = 350.0 u/s calibrated CS2 jumpthrow Z impulse
     }
     if (Spec.Mode.Move == MoveMode::WJump) {
         PlayerVel.X = ForwardXY.X * 245.0f;
@@ -97,17 +97,20 @@ std::optional<Vec3> SimulateSmoke(
         Pos = Hit.EndPos;
 
         if (Hit.Fraction < 1.0f) {
-            const float Vn = Dot(Vel, Hit.Normal);
-            Vel.X -= (1.0f + kElasticity) * Vn * Hit.Normal.X;
-            Vel.Y -= (1.0f + kElasticity) * Vn * Hit.Normal.Y;
-            Vel.Z -= (1.0f + kElasticity) * Vn * Hit.Normal.Z;
+            Pos.X += Hit.Normal.X * 0.1f;
+            Pos.Y += Hit.Normal.Y * 0.1f;
+            Pos.Z += Hit.Normal.Z * 0.1f;
 
-            if (Hit.Normal.Z > 0.7f) {
-                Vel.X *= kFloorFriction;
-                Vel.Y *= kFloorFriction;
-                if (Length(Vel) < kBloomSpeedThreshold) {
-                    return Pos;
-                }
+            // Calibrated Source 2 bounce: split normal & tangential components
+            const float Vn = Dot(Vel, Hit.Normal);
+            const Vec3 VnVec{Hit.Normal.X * Vn, Hit.Normal.Y * Vn, Hit.Normal.Z * Vn};
+            const Vec3 VtVec{Vel.X - VnVec.X, Vel.Y - VnVec.Y, Vel.Z - VnVec.Z};
+            Vel.X = VtVec.X * kTangentialScale - VnVec.X * kElasticity;
+            Vel.Y = VtVec.Y * kTangentialScale - VnVec.Y * kElasticity;
+            Vel.Z = VtVec.Z * kTangentialScale - VnVec.Z * kElasticity;
+
+            if (Hit.Normal.Z > 0.7f && Length(Vel) < kBloomSpeedThreshold) {
+                return Pos;
             }
         }
     }

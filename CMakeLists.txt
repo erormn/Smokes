@@ -56,6 +56,7 @@ add_library(SmokesCore STATIC
     src/Optimizer/Acquisition.cpp
     src/Optimizer/GrenadeSim.cpp
     src/Optimizer/SmokeOptimizer.cpp
+    src/Map/MapGeometry.cpp
     src/Commands/ChatRouter.cpp
     src/Core/SafetyGate.cpp
     src/Game/Offsets.cpp
@@ -76,6 +77,16 @@ add_executable(SmokesInjector
 )
 target_link_libraries(SmokesInjector PRIVATE SmokesCore)
 
+add_executable(SmokesMapBuilder
+    tools/MapBuilder/Main.cpp
+)
+target_link_libraries(SmokesMapBuilder PRIVATE SmokesCore)
+
+add_executable(SmokesCalibrateSim
+    tools/CalibrateSim/Main.cpp
+)
+target_link_libraries(SmokesCalibrateSim PRIVATE SmokesCore)
+
 if(SMOKES_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(
@@ -91,6 +102,8 @@ if(SMOKES_BUILD_TESTS)
         tests/GaussianProcessTests.cpp
         tests/GrenadeSimTests.cpp
         tests/SmokeOptimizerTests.cpp
+        tests/MapGeometryTests.cpp
+        tests/MapCalibrationTests.cpp
         tests/ChatRouterTests.cpp
         tests/CoreAndScannerTests.cpp
         tests/TrialControllerTests.cpp

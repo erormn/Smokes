@@ -20,10 +20,9 @@ TEST_CASE("ParseChatCommand handles all valid commands and defaults", "[Commands
     REQUIRE(FindDefault.Tolerance == Approx(25.0));
     REQUIRE(FindDefault.Budget == 150);
 
-    const auto FindCustom = ParseChatCommand("!find 15.5 200");
+    const auto FindCustom = ParseChatCommand("!find 15.5");
     REQUIRE(FindCustom.Kind == CommandKind::Find);
     REQUIRE(FindCustom.Tolerance == Approx(15.5));
-    REQUIRE(FindCustom.Budget == 200);
 }
 
 TEST_CASE("ParseChatCommand rejects invalid numeric arguments cleanly", "[Commands]") {

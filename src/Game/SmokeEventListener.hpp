@@ -82,12 +82,6 @@ public:
         if (Name == nullptr) {
             return;
         }
-        {
-            char Buf[128];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] Event: %s", Name);
-            m_Bridge->PrintChat(Buf);
-        }
-
         if (std::strcmp(Name, "smokegrenade_detonate") == 0) {
             const float X = Event->GetFloat("x", 0.0f);
             const float Y = Event->GetFloat("y", 0.0f);
@@ -105,12 +99,6 @@ public:
     }
 
     void OnSmokeDetonateEvent(float X, float Y, float Z) noexcept {
-        if (m_Bridge != nullptr) {
-            char Buf[128];
-            std::snprintf(
-                Buf, sizeof(Buf), "[Smokes] Detonated at (%.1f, %.1f, %.1f)", X, Y, Z);
-            m_Bridge->PrintChat(Buf);
-        }
         if (m_Controller != nullptr) {
             m_Controller->OnSmokeDetonated(Vec3{X, Y, Z});
         }
@@ -150,11 +138,13 @@ public:
             }
             Optimizer::OptimizerConfig Cfg{};
             Cfg.Tolerance = Parsed.Tolerance;
-            Cfg.Budget = Parsed.Budget;
+            Cfg.Budget = 600;
 
             if (const auto* Tracer = m_Bridge->GetWorldTracer(); Tracer != nullptr) {
                 const auto T0 = std::chrono::steady_clock::now();
                 Optimizer::SmokeOptimizer Opt(Origin, *m_Target, Cfg);
+                double BestSeen = kTimeoutLoss;
+                int TrialsSinceImprove = 0;
                 while (Opt.GetPhase() != Optimizer::SearchPhase::Done) {
                     const auto Spec = Opt.SuggestNext();
                     if (!Spec.has_value()) {
@@ -165,6 +155,16 @@ public:
                     const double Loss =
                         TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
                     Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
+                    if (Loss + 1.0 < BestSeen) {
+                        BestSeen = Loss;
+                        TrialsSinceImprove = 0;
+                    } else {
+                        ++TrialsSinceImprove;
+                    }
+                    if (BestSeen <= Cfg.Tolerance ||
+                        (Opt.GetTrialCount() >= 80 && TrialsSinceImprove >= 120)) {
+                        break;
+                    }
                 }
                 if (const auto Best = Opt.GetBestResult(); Best.has_value() && !Best->TimedOut) {
                     const TrialResult Refined =

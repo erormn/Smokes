@@ -62,7 +62,6 @@ void __fastcall ExecuteClientCmdDetour(
 DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     auto* Module = static_cast<HMODULE>(ModuleParam);
 
-    // Hard safety gate: refuse to load or install any hooks without -insecure.
     if (!Core::IsSafeEnvironment()) {
         ::OutputDebugStringA("[Smokes] Refusing to load: -insecure launch parameter not found.\n");
         ::FreeLibraryAndExitThread(Module, 0);

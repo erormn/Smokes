@@ -24,16 +24,16 @@ constexpr int kCandidatePoolSize = 128;
     return {{
         {ButtonMode::Lmb, MoveMode::Stand},
         {ButtonMode::Lmb, MoveMode::Jump},
+        {ButtonMode::LmbRmb, MoveMode::Stand},
+        {ButtonMode::LmbRmb, MoveMode::Jump},
+        {ButtonMode::Rmb, MoveMode::Stand},
+        {ButtonMode::Rmb, MoveMode::Jump},
         {ButtonMode::Lmb, MoveMode::WJump},
         {ButtonMode::Lmb, MoveMode::Run},
         {ButtonMode::Lmb, MoveMode::RunJump},
-        {ButtonMode::LmbRmb, MoveMode::Stand},
-        {ButtonMode::LmbRmb, MoveMode::Jump},
         {ButtonMode::LmbRmb, MoveMode::WJump},
         {ButtonMode::LmbRmb, MoveMode::Run},
         {ButtonMode::LmbRmb, MoveMode::RunJump},
-        {ButtonMode::Rmb, MoveMode::Stand},
-        {ButtonMode::Rmb, MoveMode::Jump},
         {ButtonMode::Rmb, MoveMode::WJump},
         {ButtonMode::Rmb, MoveMode::Run},
         {ButtonMode::Rmb, MoveMode::RunJump},
@@ -77,13 +77,14 @@ std::size_t SmokeOptimizer::SelectModeIndex() noexcept {
     }
 
     // Lazily open next mode if we've spent enough trials on current modes without hitting.
+    const std::size_t MaxModes = m_Config.StaticOnly ? 6u : m_Modes.size();
     std::size_t OpenedCount = 0;
     for (const auto& M : m_Modes) {
         if (M.Opened) {
             ++OpenedCount;
         }
     }
-    if (OpenedCount < m_Modes.size() &&
+    if (OpenedCount < MaxModes &&
         m_TrialCount >= static_cast<int>(OpenedCount) * (m_Config.WarmStartPerMode + 8)) {
         m_Modes[OpenedCount].Opened = true;
         return OpenedCount;

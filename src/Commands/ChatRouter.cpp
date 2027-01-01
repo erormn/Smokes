@@ -32,11 +32,6 @@ namespace {
     return Ec == std::errc{} && Ptr == Token.data() + Token.size();
 }
 
-[[nodiscard]] bool ParseInt(std::string_view Token, int& Out) noexcept {
-    const auto [Ptr, Ec] = std::from_chars(Token.data(), Token.data() + Token.size(), Out);
-    return Ec == std::errc{} && Ptr == Token.data() + Token.size();
-}
-
 } // namespace
 
 ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
@@ -72,18 +67,10 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             if (Tokens.size() >= 2) {
                 double Tol = 0.0;
                 if (!ParseDouble(Tokens[1], Tol) || !std::isfinite(Tol) || Tol <= 0.0) {
-                    Result.Error = "Usage: !find [tolerance>0] [budget>0]";
+                    Result.Error = "Usage: !find [tolerance>0]";
                     return Result;
                 }
                 Result.Tolerance = Tol;
-            }
-            if (Tokens.size() >= 3) {
-                int Budget = 0;
-                if (!ParseInt(Tokens[2], Budget) || Budget <= 0) {
-                    Result.Error = "Usage: !find [tolerance>0] [budget>0]";
-                    return Result;
-                }
-                Result.Budget = Budget;
             }
             Result.Kind = CommandKind::Find;
             return Result;
