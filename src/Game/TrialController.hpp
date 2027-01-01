@@ -2,6 +2,7 @@
 
 #include "Common/Types.hpp"
 #include "Optimizer/GrenadeSim.hpp"
+#include "Optimizer/ParallelSearch.hpp"
 #include "Optimizer/SmokeOptimizer.hpp"
 
 #include <atomic>
@@ -12,6 +13,8 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 namespace Smokes::Game {
 
@@ -46,11 +49,16 @@ public:
     [[nodiscard]] virtual const Optimizer::IWorldTracer* GetWorldTracer() const noexcept {
         return nullptr;
     }
+    [[nodiscard]] virtual std::shared_ptr<const Optimizer::IWorldTracer>
+    GetOfflineTracer() const noexcept {
+        return nullptr;
+    }
 };
 
 enum class TrialState {
     Idle,
     PickingTarget,
+    BgSearching,
     Simulating,
     Reset,
     Aim,
@@ -65,6 +73,7 @@ enum class PickKind { Target, Origin };
 class TrialController {
 public:
     explicit TrialController(IGameBridge& Bridge) noexcept : m_Bridge(Bridge) {}
+    ~TrialController() noexcept { JoinBgThread(); }
 
     void StartSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
     void StartSimSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
@@ -92,7 +101,7 @@ public:
     [[nodiscard]] bool WantsViewOverride() const noexcept {
         std::scoped_lock Lock(m_Mutex);
         return m_State != TrialState::Idle && m_State != TrialState::Simulating &&
-               m_State != TrialState::PickingTarget;
+               m_State != TrialState::BgSearching && m_State != TrialState::PickingTarget;
     }
     [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
     [[nodiscard]] int GetTrialCount() const noexcept;
@@ -102,8 +111,9 @@ private:
     void FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept;
     void StepSimSearch() noexcept;
     void FinishSimSearch() noexcept;
+    void JoinBgThread() noexcept;
 
-    enum class SimStage { Search, Refine, Stability };
+    enum class SimStage { Search, VerifyCandidates, Refine, Stability };
 
     mutable std::mutex m_Mutex;
     IGameBridge& m_Bridge;
@@ -131,6 +141,14 @@ private:
     std::atomic<std::int64_t> m_PickSwallowUntilNs{0};
     bool m_PickLmbWasDown = false;
     bool m_PickRmbWasDown = false;
+    std::thread m_BgThread;
+    std::atomic<bool> m_BgCancel{false};
+    std::atomic<bool> m_BgDone{false};
+    Optimizer::ParallelSearchResult m_BgResult{};
+    std::vector<TrialResult> m_BgCandidates;
+    std::size_t m_VerifyIdx = 0;
+    int m_BgTotalTrials = 0;
+    int m_BgSpotsSearched = 0;
     std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
     std::optional<ThrowSpec> m_CurrentSpec;
     int m_StateTicks = 0;

@@ -56,6 +56,7 @@ add_library(SmokesCore STATIC
     src/Optimizer/Acquisition.cpp
     src/Optimizer/GrenadeSim.cpp
     src/Optimizer/SmokeOptimizer.cpp
+    src/Optimizer/ParallelSearch.cpp
     src/Map/MapGeometry.cpp
     src/Commands/ChatRouter.cpp
     src/Core/SafetyGate.cpp

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "Game/TrialController.hpp"
+#include "Map/MapGeometry.hpp"
 
+#include <memory>
 #include <string_view>
 
 namespace Smokes::Game {
@@ -31,6 +33,10 @@ public:
     [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
         return (m_TraceManager != nullptr && m_TraceShapeFn != nullptr) ? this : nullptr;
     }
+    [[nodiscard]] std::shared_ptr<const Optimizer::IWorldTracer>
+    GetOfflineTracer() const noexcept override {
+        return m_OfflineMap;
+    }
     [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 Start, Vec3 End,
                                                 float HalfExtent) const noexcept override;
     [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
@@ -54,6 +60,7 @@ private:
     void* m_HudChatPrintfFn = nullptr;
     void* m_DebugDrawCircleFn = nullptr;
     void* m_DebugDrawLineFn = nullptr;
+    std::shared_ptr<const Map::MapGeometry> m_OfflineMap;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
 };

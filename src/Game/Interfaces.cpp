@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -84,6 +85,31 @@ bool Cs2GameBridge::Initialize() noexcept {
         m_Tier0WarningFn = reinterpret_cast<void*>(::GetProcAddress(Tier0, "Warning"));
     }
     m_Initialized = (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr);
+
+    // Best-effort load of offline S2MG map geometry (e.g. maps/de_dust2.s2mg) for multi-threaded
+    // deep background search.
+    HMODULE SelfMod = nullptr;
+    if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) != 0 &&
+        SelfMod != nullptr) {
+        wchar_t DllPathBuf[MAX_PATH]{};
+        if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) > 0) {
+            std::filesystem::path Dir = std::filesystem::path(DllPathBuf).parent_path();
+            for (int Depth = 0; Depth < 5 && !Dir.empty(); ++Depth) {
+                const auto Candidate = Dir / "maps" / "de_dust2.s2mg";
+                if (std::filesystem::exists(Candidate)) {
+                    if (auto Loaded = Map::MapGeometry::LoadFromFile(Candidate);
+                        Loaded.has_value()) {
+                        m_OfflineMap = std::make_shared<const Map::MapGeometry>(std::move(*Loaded));
+                    }
+                    break;
+                }
+                Dir = Dir.parent_path();
+            }
+        }
+    }
+
     return m_Initialized;
 }
 
@@ -102,6 +128,7 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_HudChatPrintfFn = nullptr;
     m_DebugDrawCircleFn = nullptr;
     m_DebugDrawLineFn = nullptr;
+    m_OfflineMap.reset();
     m_ClientBase = 0;
     m_Initialized = false;
 }

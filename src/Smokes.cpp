@@ -127,6 +127,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         const bool MoveOk = MoveHook.Install(&Controller);
 
         const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
+        const bool MapBvhOk = (Bridge.GetOfflineTracer() != nullptr);
         const auto ClientVer = Core::ReadCs2ClientVersion();
         const std::string VerStr = ClientVer.value_or("unknown");
         const auto LoadMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -142,13 +143,13 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
                                                   "\\____/|_| |_| |_|\\___/|_|\\_\\___||___/";
         Bridge.PrintConsoleColored(220, 225, 235, kAsciiBanner);
 
-        char LoadedBuf[256];
+        char LoadedBuf[280];
         std::snprintf(LoadedBuf, sizeof(LoadedBuf),
                       "Loaded in %lldms! (Ver=%s | CreateMove=%s | Events=%s | Chat=%s | "
-                      "Tracer=%s | HudChat=%s | END to unload)",
+                      "Tracer=%s | MapBVH=%s | HudChat=%s | END to unload)",
                       static_cast<long long>(LoadMs), VerStr.c_str(), MoveOk ? "OK" : "FAIL",
                       EventsOk ? "OK" : "FAIL", ChatOk ? "OK" : "FAIL", TracerOk ? "OK" : "FAIL",
-                      Bridge.HasHudChat() ? "OK" : "FAIL");
+                      MapBvhOk ? "OK" : "NONE", Bridge.HasHudChat() ? "OK" : "FAIL");
         Bridge.PrintConsoleColored(80, 220, 100, LoadedBuf);
         char ChatLoadedBuf[160];
         std::snprintf(ChatLoadedBuf, sizeof(ChatLoadedBuf),

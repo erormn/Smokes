@@ -154,18 +154,26 @@ void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
     BeginNextTrial();
 }
 
+void TrialController::JoinBgThread() noexcept {
+    m_BgCancel.store(true, std::memory_order_release);
+    if (m_BgThread.joinable()) {
+        m_BgThread.join();
+    }
+    m_BgDone.store(false, std::memory_order_release);
+}
+
 void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
                                      Optimizer::OptimizerConfig Config) noexcept {
+    JoinBgThread();
+
     std::scoped_lock Lock(m_Mutex);
     if (m_Bridge.GetWorldTracer() == nullptr) {
         return;
     }
-    m_State = TrialState::Simulating;
     m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
     m_Target = Target;
     m_SimConfig = Config;
-    m_SimStage = SimStage::Search;
     m_SimBestSeen = kTimeoutLoss;
     m_SimTrialsSinceImprove = 0;
     m_RefineStep = 2.0f;
@@ -176,10 +184,40 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
     m_StabPassed = 0;
     m_StabNudgeDir = Angle{};
     m_StabNudged = false;
+    m_BgTotalTrials = 0;
+    m_BgSpotsSearched = 0;
+    m_BgCandidates.clear();
+    m_VerifyIdx = 0;
     m_SimStartTime = std::chrono::steady_clock::now();
     m_CurrentSpec.reset();
+
+    if (auto OfflineTracer = m_Bridge.GetOfflineTracer(); OfflineTracer != nullptr) {
+        m_State = TrialState::BgSearching;
+        m_Optimizer.reset();
+        m_BgCancel.store(false, std::memory_order_release);
+        m_BgDone.store(false, std::memory_order_release);
+        m_BgResult = Optimizer::ParallelSearchResult{};
+
+        Optimizer::ParallelSearchConfig BgCfg{};
+        BgCfg.Tolerance = Config.Tolerance;
+        BgCfg.BudgetPerSpot = 260;
+        BgCfg.SpotRadius = 96.0f;
+        BgCfg.MaxCandidates = 5;
+        BgCfg.StaticOnly = Config.StaticOnly;
+
+        m_BgThread = std::thread([this, Origin, Target, OfflineTracer, BgCfg]() noexcept {
+            m_BgResult =
+                Optimizer::RunParallelSearch(Origin, Target, *OfflineTracer, BgCfg, m_BgCancel);
+            m_BgDone.store(true, std::memory_order_release);
+        });
+        m_Bridge.PrintHudChatOnly(" \x01[Smokes] Simulating world (\x04!stop\x01 to cancel).");
+        return;
+    }
+
+    m_State = TrialState::Simulating;
+    m_SimStage = SimStage::Search;
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
-    m_Bridge.PrintHudChatOnly(" \x01[Smokes] Searching... (\x04!stop\x01 to cancel)");
+    m_Bridge.PrintHudChatOnly(" \x01[Smokes] Simulating world (\x04!stop\x01 to cancel).");
 }
 
 void TrialController::ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> OnPicked) noexcept {
@@ -221,13 +259,15 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     m_Bridge.SetMouseButtons(false, false);
     m_Bridge.SetTimescale(kNormalTimescale);
     char Cmd[224];
-    std::snprintf(
-        Cmd, sizeof(Cmd), "sv_cheats 1; noclip 0; setpos %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-        Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z, Spec.ViewAngle.Pitch, Spec.ViewAngle.Yaw);
+    std::snprintf(Cmd, sizeof(Cmd),
+                  "sv_cheats 1; noclip 0; setpos %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 2.0f, Spec.ViewAngle.Pitch,
+                  Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
 }
 
 void TrialController::Stop() noexcept {
+    JoinBgThread();
     std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
     m_IsPicking.store(false, std::memory_order_release);
@@ -288,7 +328,7 @@ void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedO
 
 void TrialController::StepSimSearch() noexcept {
     const auto* Tracer = m_Bridge.GetWorldTracer();
-    if (Tracer == nullptr || !m_Optimizer) {
+    if (Tracer == nullptr || (m_SimStage == SimStage::Search && !m_Optimizer)) {
         m_State = TrialState::Idle;
         return;
     }
@@ -297,7 +337,30 @@ void TrialController::StepSimSearch() noexcept {
     constexpr int kRefineMaxEvals = 32;
 
     while (m_State == TrialState::Simulating) {
-        if (m_SimStage == SimStage::Search) {
+        if (m_SimStage == SimStage::VerifyCandidates) {
+            if (m_VerifyIdx >= m_BgCandidates.size()) {
+                if (m_SimRefined.TimedOut || !m_SimRefined.DetonationPos.has_value()) {
+                    m_State = TrialState::Idle;
+                    m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+                    return;
+                }
+                m_RefineStep = 2.0f;
+                m_RefineEvals = 0;
+                m_RefineDirIdx = 0;
+                m_RefineImproved = false;
+                m_SimStage = SimStage::Refine;
+            } else {
+                const ThrowSpec& CandSpec = m_BgCandidates[m_VerifyIdx].Spec;
+                ++m_VerifyIdx;
+                if (const auto Landing = Optimizer::SimulateSmoke(CandSpec, *Tracer);
+                    Landing.has_value()) {
+                    const double Loss = ComputeLoss(*Landing, m_Target);
+                    if (m_SimRefined.TimedOut || Loss < m_SimRefined.Loss) {
+                        m_SimRefined = TrialResult{CandSpec, Landing, Loss, false};
+                    }
+                }
+            }
+        } else if (m_SimStage == SimStage::Search) {
             bool SearchDone = (m_Optimizer->GetPhase() == Optimizer::SearchPhase::Done);
             if (!SearchDone) {
                 const auto Spec = m_Optimizer->SuggestNext();
@@ -435,9 +498,6 @@ void TrialController::StepSimSearch() noexcept {
 
 void TrialController::FinishSimSearch() noexcept {
     m_State = TrialState::Idle;
-    if (!m_Optimizer) {
-        return;
-    }
 
     m_LastSimBest = m_SimRefined;
     const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -445,13 +505,22 @@ void TrialController::FinishSimSearch() noexcept {
                         .count();
     const Optimizer::StabilityReport Stab{m_StabPassed, 4, m_StabPassed == 4};
 
-    char DoneBuf[192];
+    const int Trials =
+        (m_BgTotalTrials > 0) ? m_BgTotalTrials : (m_Optimizer ? m_Optimizer->GetTrialCount() : 0);
+    char DoneBuf[224];
     const Vec3 SimLand = m_SimRefined.DetonationPos.value_or(Vec3{});
-    std::snprintf(DoneBuf, sizeof(DoneBuf),
-                  "[Smokes] Simulated %d throws + refine in %lld ms! "
-                  "SimLand=(%.1f, %.1f, %.1f)",
-                  m_Optimizer->GetTrialCount(), static_cast<long long>(Ms), SimLand.X, SimLand.Y,
-                  SimLand.Z);
+    if (m_BgSpotsSearched > 0) {
+        std::snprintf(DoneBuf, sizeof(DoneBuf),
+                      "[Smokes] Simulated %d throws (%d spots) + live verify/refine in %lld ms! "
+                      "SimLand=(%.1f, %.1f, %.1f)",
+                      Trials, m_BgSpotsSearched, static_cast<long long>(Ms), SimLand.X, SimLand.Y,
+                      SimLand.Z);
+    } else {
+        std::snprintf(DoneBuf, sizeof(DoneBuf),
+                      "[Smokes] Simulated %d throws + refine in %lld ms! "
+                      "SimLand=(%.1f, %.1f, %.1f)",
+                      Trials, static_cast<long long>(Ms), SimLand.X, SimLand.Y, SimLand.Z);
+    }
     m_Bridge.PrintConsoleOnly(DoneBuf);
     m_Bridge.PrintConsoleOnly(Commands::FormatLineupSummary(m_SimRefined, Stab));
 
@@ -519,6 +588,31 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
     }
 
     std::scoped_lock Lock(m_Mutex);
+    if (m_State == TrialState::BgSearching) {
+        if (!m_BgDone.load(std::memory_order_acquire)) {
+            return;
+        }
+        if (m_BgThread.joinable()) {
+            m_BgThread.join();
+        }
+        m_BgDone.store(false, std::memory_order_release);
+        m_BgTotalTrials = m_BgResult.TotalTrials;
+        m_BgSpotsSearched = m_BgResult.SpotsSearched;
+        m_BgCandidates = std::move(m_BgResult.TopCandidates);
+        if (m_BgCandidates.empty()) {
+            m_State = TrialState::Idle;
+            m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+            return;
+        }
+        m_VerifyIdx = 0;
+        m_SimRefined = TrialResult{};
+        m_SimRefined.Loss = kTimeoutLoss;
+        m_SimRefined.TimedOut = true;
+        m_State = TrialState::Simulating;
+        m_SimStage = SimStage::VerifyCandidates;
+        StepSimSearch();
+        return;
+    }
     if (m_State == TrialState::Simulating) {
         StepSimSearch();
         return;
@@ -635,6 +729,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         break;
     }
     case TrialState::PickingTarget:
+    case TrialState::BgSearching:
     case TrialState::Simulating:
     case TrialState::Idle:
         break;
