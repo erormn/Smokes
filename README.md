@@ -7,7 +7,7 @@
 [![Platform: Windows x64][platform-shield]][platform-url]
 
 <br />
-<a href="https://github.com/erorndev/Smokes">
+<a href="https://github.com/erormn/Smokes">
   <img src="docs/images/smoke-icon.svg" alt="Smokes HUD Icon" width="88" height="88">
 </a>
 
@@ -121,8 +121,8 @@ Distributed under the BSD 3-Clause License. See [`LICENSE`](LICENSE) for details
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 [license-shield]: https://img.shields.io/badge/License-BSD_3--Clause-blue.svg?style=for-the-badge
-[license-url]: https://github.com/erorndev/Smokes/blob/main/LICENSE
+[license-url]: https://github.com/erormn/Smokes/blob/main/LICENSE
 [cpp-shield]: https://img.shields.io/badge/C%2B%2B-20-00599C?style=for-the-badge&logo=cplusplus&logoColor=white
 [cpp-url]: https://en.cppreference.com/w/cpp/20
 [platform-shield]: https://img.shields.io/badge/Platform-Windows_x64-0078D6?style=for-the-badge
-[platform-url]: https://github.com/erorndev/Smokes
+[platform-url]: https://github.com/erormn/Smokes
