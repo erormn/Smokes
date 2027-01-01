@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Smokes VERSION 0.1.0 LANGUAGES CXX)
+project(Smokes VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,15 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(minhook)
+if(NOT TARGET minhook)
+    add_library(minhook STATIC
+        ${minhook_SOURCE_DIR}/src/buffer.c
+        ${minhook_SOURCE_DIR}/src/hook.c
+        ${minhook_SOURCE_DIR}/src/trampoline.c
+        ${minhook_SOURCE_DIR}/src/hde/hde64.c
+    )
+    target_include_directories(minhook PUBLIC ${minhook_SOURCE_DIR}/include)
+endif()
 
 add_library(SmokesWarnings INTERFACE)
 if(MSVC)
@@ -47,9 +56,11 @@ add_library(SmokesCore STATIC
     src/Optimizer/Acquisition.cpp
     src/Optimizer/SmokeOptimizer.cpp
     src/Commands/ChatRouter.cpp
+    src/Core/SafetyGate.cpp
+    src/Game/Offsets.cpp
 )
 target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen SmokesWarnings)
+target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
 
 if(SMOKES_BUILD_TESTS)
     enable_testing()
@@ -66,6 +77,7 @@ if(SMOKES_BUILD_TESTS)
         tests/GaussianProcessTests.cpp
         tests/SmokeOptimizerTests.cpp
         tests/ChatRouterTests.cpp
+        tests/CoreAndScannerTests.cpp
     )
     target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)

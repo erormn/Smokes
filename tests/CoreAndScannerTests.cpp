@@ -1,0 +1,35 @@
+#include "Core/SafetyGate.hpp"
+#include "Game/Offsets.hpp"
+
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+
+using namespace Smokes::Core;
+using namespace Smokes::Game;
+
+TEST_CASE("HasInsecureFlag requires exact -insecure token", "[Core]") {
+    REQUIRE(HasInsecureFlag(L"cs2.exe -insecure"));
+    REQUIRE(HasInsecureFlag(L"\"C:\\Steam\\cs2.exe\" -novid -insecure -console"));
+    REQUIRE(HasInsecureFlag(L"cs2.exe -INSECURE"));
+    REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe"));
+    REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe -insecure_fake"));
+    REQUIRE_FALSE(HasInsecureFlag(L"cs2.exe foo-insecure"));
+}
+
+TEST_CASE("ScanPattern finds exact and wildcard byte sequences", "[Game]") {
+    const std::array<std::byte, 10> Buf = {
+        std::byte{0x90}, std::byte{0x48}, std::byte{0x89}, std::byte{0x5C}, std::byte{0x24},
+        std::byte{0x08}, std::byte{0x57}, std::byte{0x48}, std::byte{0x83}, std::byte{0xEC},
+    };
+
+    const auto Hit = ScanPattern(Buf, "48 89 5C 24 ? 57");
+    REQUIRE(Hit.has_value());
+    REQUIRE(*Hit == 1);
+
+    const auto Miss = ScanPattern(Buf, "48 89 5C 24 ? 58");
+    REQUIRE_FALSE(Miss.has_value());
+
+    const auto Empty = ScanPattern(Buf, "");
+    REQUIRE_FALSE(Empty.has_value());
+}
