@@ -32,7 +32,6 @@
 <details>
   <summary>Table of Contents</summary>
   <ol>
-    <li><a href="#warning">Warning</a></li>
     <li><a href="#about">About</a></li>
     <li><a href="#built-with">Built With</a></li>
     <li><a href="#getting-started">Getting Started</a></li>
@@ -41,13 +40,6 @@
     <li><a href="#license">License</a></li>
   </ol>
 </details>
-
-## Warning
-
-SmokeFish is for offline, local use only. Use it only with CS2 started with `-insecure` on your own local server.
-Do not use it on official or community servers.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## About
 
