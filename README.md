@@ -14,7 +14,7 @@
 <h3 align="center">Smokes</h3>
 
 <p align="center">
-  Bayesian Optimization smoke lineup finder for Counter-Strike 2 (offline <code>-insecure</code> practice only).
+  Bayesian Optimization smoke lineup finder for Counter-Strike 2.
   <br />
   <br />
   <a href="#getting-started">Getting Started</a>
