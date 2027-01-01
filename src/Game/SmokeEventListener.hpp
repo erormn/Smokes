@@ -166,21 +166,37 @@ public:
                         TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
                     Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
                 }
-                const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now() - T0)
-                                    .count();
                 if (const auto Best = Opt.GetBestResult(); Best.has_value() && !Best->TimedOut) {
-                    m_LastSimBest = Best;
+                    const TrialResult Refined =
+                        Optimizer::RefineLineup(*Best, *m_Target, *Tracer, 32);
+                    m_LastSimBest = Refined;
+                    const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() - T0)
+                                        .count();
+
+                    // Re-evaluate 4-point +-0.2 deg stability on the refined lineup.
+                    int StabPassed = 0;
+                    const Angle StabOffs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
+                    for (const auto& Off : StabOffs) {
+                        ThrowSpec P = Refined.Spec;
+                        P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                        P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
+                        if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
+                            L.has_value() && ComputeLoss(*L, *m_Target) <= Cfg.Tolerance * 1.5) {
+                            ++StabPassed;
+                        }
+                    }
+                    const Optimizer::StabilityReport Stab{StabPassed, 4, StabPassed == 4};
+
                     char DoneBuf[128];
                     std::snprintf(
                         DoneBuf,
                         sizeof(DoneBuf),
-                        "[Smokes] Simulated %d throws in %lld ms!",
+                        "[Smokes] Simulated %d throws + refine in %lld ms!",
                         Opt.GetTrialCount(),
                         static_cast<long long>(Ms));
                     m_Bridge->PrintChat(DoneBuf);
-                    m_Bridge->PrintChat(
-                        Commands::FormatLineupSummary(*Best, Opt.GetStabilityReport()));
+                    m_Bridge->PrintChat(Commands::FormatLineupSummary(Refined, Stab));
                 } else {
                     m_Bridge->PrintChat("[Smokes] No valid smoke found in simulation.");
                 }

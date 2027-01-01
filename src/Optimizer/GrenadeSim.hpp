@@ -25,4 +25,10 @@ public:
     const ThrowSpec& Spec,
     const IWorldTracer& Tracer) noexcept;
 
+[[nodiscard]] TrialResult RefineLineup(
+    const TrialResult& InitialBest,
+    Vec3 Target,
+    const IWorldTracer& Tracer,
+    int MaxEvals = 32) noexcept;
+
 } // namespace Smokes::Optimizer

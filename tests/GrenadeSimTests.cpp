@@ -50,3 +50,23 @@ TEST_CASE("SimulateSmoke lands on flat floor and travels farther for LMB than RM
     REQUIRE(LandLmb->X > LandRmb->X + 200.0f);
     REQUIRE(LandLmb->Z == Approx(2.0f).margin(0.1f));
 }
+
+TEST_CASE("RefineLineup tightens a coarse hit down to near-zero loss", "[Optimizer]") {
+    FlatFloorTracer Tracer;
+    ThrowSpec TrueSpec{};
+    TrueSpec.Origin = Vec3{0.0f, 0.0f, 0.0f};
+    TrueSpec.ViewAngle = Angle{-28.0f, 5.0f};
+    TrueSpec.Mode = ThrowMode{ButtonMode::Lmb, MoveMode::Stand};
+    const auto Target = SimulateSmoke(TrueSpec, Tracer);
+    REQUIRE(Target.has_value());
+
+    ThrowSpec Coarse = TrueSpec;
+    Coarse.ViewAngle = Angle{-24.0f, 9.0f};
+    const auto CoarseLand = SimulateSmoke(Coarse, Tracer);
+    REQUIRE(CoarseLand.has_value());
+    const TrialResult Initial{Coarse, CoarseLand, ComputeLoss(*CoarseLand, *Target), false};
+    REQUIRE(Initial.Loss > 50.0);
+
+    const TrialResult Refined = RefineLineup(Initial, *Target, Tracer, 40);
+    REQUIRE(Refined.Loss < 10.0);
+}

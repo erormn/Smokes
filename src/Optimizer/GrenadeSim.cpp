@@ -113,4 +113,53 @@ std::optional<Vec3> SimulateSmoke(
     return std::nullopt;
 }
 
+TrialResult RefineLineup(
+    const TrialResult& InitialBest,
+    Vec3 Target,
+    const IWorldTracer& Tracer,
+    int MaxEvals) noexcept {
+    TrialResult Best = InitialBest;
+    if (Best.TimedOut) {
+        return Best;
+    }
+
+    float StepPitch = 2.0f;
+    float StepYaw = 2.0f;
+    int Evals = 0;
+
+    while (Evals < MaxEvals && (StepPitch >= 0.05f || StepYaw >= 0.05f)) {
+        bool Improved = false;
+        const Angle Offsets[4] = {
+            {StepPitch, 0.0f},
+            {-StepPitch, 0.0f},
+            {0.0f, StepYaw},
+            {0.0f, -StepYaw},
+        };
+        for (const auto& Off : Offsets) {
+            if (Evals >= MaxEvals) {
+                break;
+            }
+            ThrowSpec Cand = Best.Spec;
+            Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+            Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
+
+            ++Evals;
+            const auto Landing = SimulateSmoke(Cand, Tracer);
+            if (!Landing.has_value()) {
+                continue;
+            }
+            const double Loss = ComputeLoss(*Landing, Target);
+            if (Loss < Best.Loss) {
+                Best = TrialResult{Cand, Landing, Loss, false};
+                Improved = true;
+            }
+        }
+        if (!Improved) {
+            StepPitch *= 0.5f;
+            StepYaw *= 0.5f;
+        }
+    }
+    return Best;
+}
+
 } // namespace Smokes::Optimizer
