@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset x64-debug
+
+      - name: Build
+        run: cmake --build --preset x64-debug
+
+      - name: Test
+        run: ctest --preset x64-debug --output-on-failure
+
+  format-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check clang-format
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path src, tests, tools -Include *.hpp, *.cpp -Recurse
+          clang-format --dry-run --Werror $files.FullName
