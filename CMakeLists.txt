@@ -58,6 +58,9 @@ add_library(SmokesCore STATIC
     src/Commands/ChatRouter.cpp
     src/Core/SafetyGate.cpp
     src/Game/Offsets.cpp
+    src/Game/TrialController.cpp
+    src/Game/Interfaces.cpp
+    src/Game/CreateMoveHook.cpp
 )
 target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
@@ -78,6 +81,7 @@ if(SMOKES_BUILD_TESTS)
         tests/SmokeOptimizerTests.cpp
         tests/ChatRouterTests.cpp
         tests/CoreAndScannerTests.cpp
+        tests/TrialControllerTests.cpp
     )
     target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)

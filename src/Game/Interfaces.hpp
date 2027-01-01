@@ -1,0 +1,28 @@
+#pragma once
+
+#include "Game/TrialController.hpp"
+
+#include <string_view>
+
+namespace Smokes::Game {
+
+class Cs2GameBridge final : public IGameBridge {
+public:
+    [[nodiscard]] bool Initialize() noexcept;
+    void Shutdown() noexcept;
+
+    void ExecuteCommand(std::string_view Cmd) noexcept override;
+    void SetTimescale(float Scale) noexcept override;
+    void ZeroVelocity() noexcept override;
+    void PrintChat(std::string_view Msg) noexcept override;
+    [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
+    [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
+
+private:
+    void* m_EngineClient = nullptr;
+    void* m_GameEventManager = nullptr;
+    void* m_ChatPrintFn = nullptr;
+    bool m_Initialized = false;
+};
+
+} // namespace Smokes::Game

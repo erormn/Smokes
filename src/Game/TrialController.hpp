@@ -1,0 +1,72 @@
+#pragma once
+
+#include "Common/Types.hpp"
+#include "Optimizer/SmokeOptimizer.hpp"
+
+#include <memory>
+#include <optional>
+#include <string_view>
+
+namespace Smokes::Game {
+
+struct InputButtons {
+    bool Attack = false;
+    bool Attack2 = false;
+    bool Jump = false;
+    bool Forward = false;
+};
+
+class IGameBridge {
+public:
+    virtual ~IGameBridge() = default;
+    virtual void ExecuteCommand(std::string_view Cmd) noexcept = 0;
+    virtual void SetTimescale(float Scale) noexcept = 0;
+    virtual void ZeroVelocity() noexcept = 0;
+    virtual void PrintChat(std::string_view Msg) noexcept = 0;
+    [[nodiscard]] virtual Vec3 GetPlayerPos() const noexcept = 0;
+    [[nodiscard]] virtual std::optional<Vec3> RaycastTarget() const noexcept = 0;
+};
+
+enum class TrialState {
+    Idle,
+    Reset,
+    Aim,
+    RunHold,
+    Throw,
+    FastForward,
+    WaitDetonate
+};
+
+class TrialController {
+public:
+    explicit TrialController(IGameBridge& Bridge) noexcept : m_Bridge(Bridge) {}
+
+    void StartSearch(
+        Vec3 Origin,
+        Vec3 Target,
+        Optimizer::OptimizerConfig Config = {}) noexcept;
+    void StartDemo(const ThrowSpec& Spec) noexcept;
+    void Stop() noexcept;
+
+    void OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept;
+    void OnSmokeDetonated(Vec3 Pos) noexcept;
+
+    [[nodiscard]] bool IsActive() const noexcept { return m_State != TrialState::Idle; }
+    [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
+    [[nodiscard]] int GetTrialCount() const noexcept;
+
+private:
+    void BeginNextTrial() noexcept;
+    void FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept;
+
+    IGameBridge& m_Bridge;
+    TrialState m_State = TrialState::Idle;
+    bool m_IsDemo = false;
+    Vec3 m_Target{};
+    std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
+    std::optional<ThrowSpec> m_CurrentSpec;
+    int m_StateTicks = 0;
+    float m_FlightElapsed = 0.0f;
+};
+
+} // namespace Smokes::Game
