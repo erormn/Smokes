@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common/Types.hpp"
+#include "Optimizer/GrenadeSim.hpp"
 #include "Optimizer/SmokeOptimizer.hpp"
 
 #include <memory>
@@ -27,6 +28,9 @@ public:
     virtual void PrintChat(std::string_view Msg) noexcept = 0;
     [[nodiscard]] virtual Vec3 GetPlayerPos() const noexcept = 0;
     [[nodiscard]] virtual std::optional<Vec3> RaycastTarget() const noexcept = 0;
+    [[nodiscard]] virtual const Optimizer::IWorldTracer* GetWorldTracer() const noexcept {
+        return nullptr;
+    }
 };
 
 enum class TrialState {

@@ -1,0 +1,116 @@
+#include "Optimizer/GrenadeSim.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Smokes::Optimizer {
+
+namespace {
+constexpr float kDegToRad = 0.01745329251994329577f;
+constexpr float kTickDt = 1.0f / 64.0f;
+constexpr int kMaxTicks = 64 * 6;
+constexpr float kGravity = 800.0f * 0.4f; // sv_gravity * 0.4
+constexpr float kEyeHeight = 64.0f;
+constexpr float kElasticity = 0.45f;
+constexpr float kHullHalfExtent = 2.0f;
+constexpr float kBloomSpeedThreshold = 20.0f;
+
+[[nodiscard]] float Dot(Vec3 A, Vec3 B) noexcept {
+    return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
+}
+
+[[nodiscard]] float Length(Vec3 V) noexcept {
+    return std::sqrt(Dot(V, V));
+}
+
+[[nodiscard]] Vec3 AngleToForward(float PitchDeg, float YawDeg) noexcept {
+    const float Pitch = PitchDeg * kDegToRad;
+    const float Yaw = YawDeg * kDegToRad;
+    const float CosP = std::cos(Pitch);
+    return Vec3{CosP * std::cos(Yaw), CosP * std::sin(Yaw), -std::sin(Pitch)};
+}
+} // namespace
+
+std::optional<Vec3> SimulateSmoke(
+    const ThrowSpec& Spec,
+    const IWorldTracer& Tracer) noexcept {
+    float Ratio = 1.0f;
+    if (Spec.Mode.Button == ButtonMode::LmbRmb) {
+        Ratio = 0.5f;
+    } else if (Spec.Mode.Button == ButtonMode::Rmb) {
+        Ratio = 0.0f;
+    }
+    const float Strength = 0.3f + 0.7f * Ratio;
+    const float ThrowSpeed = 675.0f * Strength;
+
+    // CS2 pitch adjustment: pitches slightly upward relative to crosshair.
+    float AdjPitch = Spec.ViewAngle.Pitch;
+    AdjPitch -= (90.0f - std::abs(AdjPitch)) * (10.0f / 90.0f);
+
+    const Vec3 Forward = AngleToForward(AdjPitch, Spec.ViewAngle.Yaw);
+    const float YawRad = Spec.ViewAngle.Yaw * kDegToRad;
+    const Vec3 ForwardXY{std::cos(YawRad), std::sin(YawRad), 0.0f};
+
+    Vec3 PlayerVel{};
+    if (Spec.Mode.Move == MoveMode::Jump ||
+        Spec.Mode.Move == MoveMode::WJump ||
+        Spec.Mode.Move == MoveMode::RunJump) {
+        PlayerVel.Z = 301.993377f;
+    }
+    if (Spec.Mode.Move == MoveMode::WJump) {
+        PlayerVel.X = ForwardXY.X * 245.0f;
+        PlayerVel.Y = ForwardXY.Y * 245.0f;
+    } else if (Spec.Mode.Move == MoveMode::Run || Spec.Mode.Move == MoveMode::RunJump) {
+        const float Ramp = std::clamp(static_cast<float>(Spec.RunTicks) / 16.0f, 0.25f, 1.0f);
+        PlayerVel.X = ForwardXY.X * 245.0f * Ramp;
+        PlayerVel.Y = ForwardXY.Y * 245.0f * Ramp;
+    }
+
+    // Approximate player displacement during run-up before release.
+    Vec3 Pos{
+        Spec.Origin.X + Forward.X * 16.0f,
+        Spec.Origin.Y + Forward.Y * 16.0f,
+        Spec.Origin.Z + kEyeHeight + Forward.Z * 16.0f,
+    };
+    if (Spec.Mode.Move == MoveMode::Run || Spec.Mode.Move == MoveMode::RunJump) {
+        const float RunTime = static_cast<float>(Spec.RunTicks) * kTickDt;
+        Pos.X += PlayerVel.X * RunTime * 0.7f;
+        Pos.Y += PlayerVel.Y * RunTime * 0.7f;
+    }
+
+    Vec3 Vel{
+        Forward.X * ThrowSpeed + PlayerVel.X * 1.25f,
+        Forward.Y * ThrowSpeed + PlayerVel.Y * 1.25f,
+        Forward.Z * ThrowSpeed + PlayerVel.Z * 1.25f,
+    };
+
+    for (int Tick = 0; Tick < kMaxTicks; ++Tick) {
+        const Vec3 NextPos{
+            Pos.X + Vel.X * kTickDt,
+            Pos.Y + Vel.Y * kTickDt,
+            Pos.Z + Vel.Z * kTickDt - 0.5f * kGravity * kTickDt * kTickDt,
+        };
+        Vel.Z -= kGravity * kTickDt;
+
+        const TraceHit Hit = Tracer.TraceHull(Pos, NextPos, kHullHalfExtent);
+        Pos = Hit.EndPos;
+
+        if (Hit.Fraction < 1.0f) {
+            const float Vn = Dot(Vel, Hit.Normal);
+            Vel.X -= (1.0f + kElasticity) * Vn * Hit.Normal.X;
+            Vel.Y -= (1.0f + kElasticity) * Vn * Hit.Normal.Y;
+            Vel.Z -= (1.0f + kElasticity) * Vn * Hit.Normal.Z;
+
+            if (Hit.Normal.Z > 0.7f) {
+                Vel.X *= 0.85f;
+                Vel.Y *= 0.85f;
+                if (Length(Vel) < kBloomSpeedThreshold) {
+                    return Pos;
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace Smokes::Optimizer

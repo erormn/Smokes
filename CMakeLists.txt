@@ -54,6 +54,7 @@ endif()
 add_library(SmokesCore STATIC
     src/Optimizer/GaussianProcess.cpp
     src/Optimizer/Acquisition.cpp
+    src/Optimizer/GrenadeSim.cpp
     src/Optimizer/SmokeOptimizer.cpp
     src/Commands/ChatRouter.cpp
     src/Core/SafetyGate.cpp
@@ -88,6 +89,7 @@ if(SMOKES_BUILD_TESTS)
     add_executable(SmokesTests
         tests/TypesTests.cpp
         tests/GaussianProcessTests.cpp
+        tests/GrenadeSimTests.cpp
         tests/SmokeOptimizerTests.cpp
         tests/ChatRouterTests.cpp
         tests/CoreAndScannerTests.cpp

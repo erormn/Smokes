@@ -3,7 +3,9 @@
 #include "Commands/ChatRouter.hpp"
 #include "Game/Offsets.hpp"
 #include "Game/TrialController.hpp"
+#include "Optimizer/GrenadeSim.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -149,6 +151,42 @@ public:
             Optimizer::OptimizerConfig Cfg{};
             Cfg.Tolerance = Parsed.Tolerance;
             Cfg.Budget = Parsed.Budget;
+
+            if (const auto* Tracer = m_Bridge->GetWorldTracer(); Tracer != nullptr) {
+                const auto T0 = std::chrono::steady_clock::now();
+                Optimizer::SmokeOptimizer Opt(Origin, *m_Target, Cfg);
+                while (Opt.GetPhase() != Optimizer::SearchPhase::Done) {
+                    const auto Spec = Opt.SuggestNext();
+                    if (!Spec.has_value()) {
+                        break;
+                    }
+                    const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer);
+                    const bool TimedOut = !Landing.has_value();
+                    const double Loss =
+                        TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
+                    Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
+                }
+                const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - T0)
+                                    .count();
+                if (const auto Best = Opt.GetBestResult(); Best.has_value() && !Best->TimedOut) {
+                    m_LastSimBest = Best;
+                    char DoneBuf[128];
+                    std::snprintf(
+                        DoneBuf,
+                        sizeof(DoneBuf),
+                        "[Smokes] Simulated %d throws in %lld ms!",
+                        Opt.GetTrialCount(),
+                        static_cast<long long>(Ms));
+                    m_Bridge->PrintChat(DoneBuf);
+                    m_Bridge->PrintChat(
+                        Commands::FormatLineupSummary(*Best, Opt.GetStabilityReport()));
+                } else {
+                    m_Bridge->PrintChat("[Smokes] No valid smoke found in simulation.");
+                }
+                break;
+            }
+
             m_Controller->StartSearch(Origin, *m_Target, Cfg);
             break;
         }
@@ -157,7 +195,8 @@ public:
             m_Bridge->PrintChat("[Smokes] Search stopped.");
             break;
         case Commands::CommandKind::Demo: {
-            const auto Best = m_Controller->GetBestResult();
+            const auto Best =
+                m_LastSimBest.has_value() ? m_LastSimBest : m_Controller->GetBestResult();
             if (!Best.has_value() || Best->TimedOut) {
                 m_Bridge->PrintChat("[Smokes] No valid lineup to demo yet.");
                 break;
@@ -188,6 +227,7 @@ private:
     void* m_EventManager = nullptr;
     bool m_Registered = false;
     std::optional<Vec3> m_Target{};
+    std::optional<TrialResult> m_LastSimBest{};
 };
 
 } // namespace Smokes::Game

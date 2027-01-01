@@ -85,14 +85,17 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
         const bool MoveOk = MoveHook.Install(&Controller);
 
+        const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
+
         char Banner[256];
         std::snprintf(
             Banner,
             sizeof(Banner),
-            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | END to unload.",
+            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | Tracer=%s | END to unload.",
             MoveOk ? "OK" : "FAIL",
             EventsOk ? "OK" : "FAIL",
-            ChatOk ? "OK" : "FAIL");
+            ChatOk ? "OK" : "FAIL",
+            TracerOk ? "OK" : "FAIL");
         Bridge.PrintChat(Banner);
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {

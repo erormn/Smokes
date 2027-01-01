@@ -6,7 +6,7 @@
 
 namespace Smokes::Game {
 
-class Cs2GameBridge final : public IGameBridge {
+class Cs2GameBridge final : public IGameBridge, public Optimizer::IWorldTracer {
 public:
     [[nodiscard]] bool Initialize() noexcept;
     void Shutdown() noexcept;
@@ -18,6 +18,13 @@ public:
     void PrintChat(std::string_view Msg) noexcept override;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
+    [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
+        return (m_TraceManager != nullptr && m_TraceShapeFn != nullptr) ? this : nullptr;
+    }
+    [[nodiscard]] Optimizer::TraceHit TraceHull(
+        Vec3 Start,
+        Vec3 End,
+        float HalfExtent) const noexcept override;
     [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
     [[nodiscard]] void* GetExecuteClientCmdFn() const noexcept { return m_ExecuteClientCmdFn; }
 
@@ -26,6 +33,9 @@ private:
     void* m_GameEventManager = nullptr;
     void* m_ExecuteClientCmdFn = nullptr;
     void* m_GetLocalPawnFn = nullptr;
+    void* m_TraceManager = nullptr;
+    void* m_TraceShapeFn = nullptr;
+    void* m_TraceInitFilterFn = nullptr;
     void* m_Tier0MsgFn = nullptr;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
