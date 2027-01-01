@@ -49,8 +49,8 @@ bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexc
         Angle View{};
         Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
         if (Input != nullptr) {
-            auto* ViewAngles = reinterpret_cast<float*>(
-                static_cast<std::byte*>(Input) + PatternTable::kInputViewAnglesOffset);
+            auto* ViewAngles = reinterpret_cast<float*>(static_cast<std::byte*>(Input) +
+                                                        PatternTable::kInputViewAnglesOffset);
             ViewAngles[0] = View.Pitch;
             ViewAngles[1] = View.Yaw;
             ViewAngles[2] = 0.0f;

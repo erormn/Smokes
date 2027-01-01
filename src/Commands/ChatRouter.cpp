@@ -117,37 +117,24 @@ std::string FormatThrowMode(ThrowMode Mode) {
     return Btn + "+" + Move;
 }
 
-std::string FormatLineupSummary(
-    const TrialResult& Best,
-    std::optional<Optimizer::StabilityReport> Stability) {
+std::string FormatLineupSummary(const TrialResult& Best,
+                                std::optional<Optimizer::StabilityReport> Stability) {
     char Buf[512];
     const auto ModeStr = FormatThrowMode(Best.Spec.Mode);
     std::string StabStr;
     if (Stability.has_value()) {
         char StabBuf[64];
-        std::snprintf(
-            StabBuf,
-            sizeof(StabBuf),
-            " | Stability: %d/%d (%s)",
-            Stability->Passed,
-            Stability->Total,
-            Stability->IsStable ? "stable" : "fragile - warning");
+        std::snprintf(StabBuf, sizeof(StabBuf), " | Stability: %d/%d (%s)", Stability->Passed,
+                      Stability->Total, Stability->IsStable ? "stable" : "fragile - warning");
         StabStr = StabBuf;
     }
 
-    std::snprintf(
-        Buf,
-        sizeof(Buf),
-        "[Smokes] Best dist: %.1fu | Mode: %s (run=%dt) | setpos_exact %.2f %.2f %.2f; setang %.3f %.3f 0%s",
-        Best.Loss,
-        ModeStr.c_str(),
-        Best.Spec.RunTicks,
-        Best.Spec.Origin.X,
-        Best.Spec.Origin.Y,
-        Best.Spec.Origin.Z,
-        Best.Spec.ViewAngle.Pitch,
-        Best.Spec.ViewAngle.Yaw,
-        StabStr.c_str());
+    std::snprintf(Buf, sizeof(Buf),
+                  "[Smokes] Best dist: %.1fu | Mode: %s (run=%dt) | setpos_exact %.2f %.2f %.2f; "
+                  "setang %.3f %.3f 0%s",
+                  Best.Loss, ModeStr.c_str(), Best.Spec.RunTicks, Best.Spec.Origin.X,
+                  Best.Spec.Origin.Y, Best.Spec.Origin.Z, Best.Spec.ViewAngle.Pitch,
+                  Best.Spec.ViewAngle.Yaw, StabStr.c_str());
     return std::string(Buf);
 }
 

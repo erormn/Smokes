@@ -15,20 +15,14 @@ struct TraceHit {
 class IWorldTracer {
 public:
     virtual ~IWorldTracer() = default;
-    [[nodiscard]] virtual TraceHit TraceHull(
-        Vec3 Start,
-        Vec3 End,
-        float HalfExtent) const noexcept = 0;
+    [[nodiscard]] virtual TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                             float HalfExtent) const noexcept = 0;
 };
 
-[[nodiscard]] std::optional<Vec3> SimulateSmoke(
-    const ThrowSpec& Spec,
-    const IWorldTracer& Tracer) noexcept;
+[[nodiscard]] std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec,
+                                                const IWorldTracer& Tracer) noexcept;
 
-[[nodiscard]] TrialResult RefineLineup(
-    const TrialResult& InitialBest,
-    Vec3 Target,
-    const IWorldTracer& Tracer,
-    int MaxEvals = 32) noexcept;
+[[nodiscard]] TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target,
+                                       const IWorldTracer& Tracer, int MaxEvals = 32) noexcept;
 
 } // namespace Smokes::Optimizer

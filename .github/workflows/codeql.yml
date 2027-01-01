@@ -1,0 +1,33 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: c-cpp
+
+      - name: Build for CodeQL
+        run: |
+          cmake --preset x64-debug
+          cmake --build --preset x64-debug --target Smokes SmokesInjector SmokesMapBuilder SmokesTests
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3

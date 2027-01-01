@@ -24,11 +24,7 @@ struct StabilityReport {
     bool IsStable = false;
 };
 
-enum class SearchPhase {
-    Searching,
-    StabilityCheck,
-    Done
-};
+enum class SearchPhase { Searching, StabilityCheck, Done };
 
 class SmokeOptimizer {
 public:
@@ -57,7 +53,8 @@ private:
     [[nodiscard]] std::size_t SelectModeIndex() noexcept;
     [[nodiscard]] ThrowSpec SuggestForMode(ModeState& State) noexcept;
     [[nodiscard]] Eigen::VectorXd EncodeSpec(const ThrowSpec& Spec) const noexcept;
-    [[nodiscard]] ThrowSpec DecodePoint(const Eigen::VectorXd& NormPoint, ThrowMode Mode) const noexcept;
+    [[nodiscard]] ThrowSpec DecodePoint(const Eigen::VectorXd& NormPoint,
+                                        ThrowMode Mode) const noexcept;
     void QueueStabilityChecks() noexcept;
 
     Vec3 m_Origin{};

@@ -18,8 +18,8 @@ namespace {
 std::atomic<Game::SmokeEventListener*> g_ChatListener{nullptr};
 Core::ScopedHook g_ExecCmdHook;
 
-using ExecuteClientCmdFn = void(__fastcall*)(
-    void*, unsigned int, const char*, char, std::int64_t, std::int64_t);
+using ExecuteClientCmdFn = void(__fastcall*)(void*, unsigned int, const char*, char, std::int64_t,
+                                             std::int64_t);
 
 [[nodiscard]] std::string_view ExtractChatText(std::string_view Cmd) noexcept {
     if (Cmd.starts_with("say_team ")) {
@@ -36,13 +36,9 @@ using ExecuteClientCmdFn = void(__fastcall*)(
     return Cmd;
 }
 
-void __fastcall ExecuteClientCmdDetour(
-    void* Engine,
-    unsigned int Slot,
-    const char* Cmd,
-    char Unrestricted,
-    std::int64_t A5,
-    std::int64_t A6) noexcept {
+void __fastcall ExecuteClientCmdDetour(void* Engine, unsigned int Slot, const char* Cmd,
+                                       char Unrestricted, std::int64_t A5,
+                                       std::int64_t A6) noexcept {
     if (Cmd != nullptr) {
         const auto Chat = ExtractChatText(Cmd);
         if (!Chat.empty() && Chat.front() == '!') {
@@ -78,23 +74,19 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         Game::CreateMoveHook MoveHook;
 
         g_ChatListener.store(&EventListener, std::memory_order_release);
-        const bool ChatOk = g_ExecCmdHook.Install(
-            Bridge.GetExecuteClientCmdFn(),
-            reinterpret_cast<void*>(&ExecuteClientCmdDetour));
+        const bool ChatOk = g_ExecCmdHook.Install(Bridge.GetExecuteClientCmdFn(),
+                                                  reinterpret_cast<void*>(&ExecuteClientCmdDetour));
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
         const bool MoveOk = MoveHook.Install(&Controller);
 
         const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
 
         char Banner[256];
-        std::snprintf(
-            Banner,
-            sizeof(Banner),
-            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | Tracer=%s | END to unload.",
-            MoveOk ? "OK" : "FAIL",
-            EventsOk ? "OK" : "FAIL",
-            ChatOk ? "OK" : "FAIL",
-            TracerOk ? "OK" : "FAIL");
+        std::snprintf(Banner, sizeof(Banner),
+                      "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | "
+                      "Tracer=%s | END to unload.",
+                      MoveOk ? "OK" : "FAIL", EventsOk ? "OK" : "FAIL", ChatOk ? "OK" : "FAIL",
+                      TracerOk ? "OK" : "FAIL");
         Bridge.PrintChat(Banner);
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {
@@ -121,13 +113,7 @@ BOOL APIENTRY DllMain(HMODULE Module, DWORD Reason, LPVOID Reserved) {
     (void)Reserved;
     if (Reason == DLL_PROCESS_ATTACH) {
         ::DisableThreadLibraryCalls(Module);
-        HANDLE Thread = ::CreateThread(
-            nullptr,
-            0,
-            &Smokes::RunSmokesThread,
-            Module,
-            0,
-            nullptr);
+        HANDLE Thread = ::CreateThread(nullptr, 0, &Smokes::RunSmokesThread, Module, 0, nullptr);
         if (Thread != nullptr) {
             ::CloseHandle(Thread);
         }

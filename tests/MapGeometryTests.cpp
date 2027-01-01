@@ -11,9 +11,9 @@ using Smokes::Map::MapGeometry;
 TEST_CASE("MapGeometry builds BVH, traces floor hit, and round-trips S2MG binary", "[map]") {
     std::vector<Vec3> Verts = {
         {-500.0f, -500.0f, 0.0f},
-        { 500.0f, -500.0f, 0.0f},
-        { 500.0f,  500.0f, 0.0f},
-        {-500.0f,  500.0f, 0.0f},
+        {500.0f, -500.0f, 0.0f},
+        {500.0f, 500.0f, 0.0f},
+        {-500.0f, 500.0f, 0.0f},
     };
     std::vector<uint32_t> Indices = {0, 1, 2, 0, 2, 3};
 

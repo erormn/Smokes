@@ -43,7 +43,8 @@ TEST_CASE("ParseChatCommand rejects invalid numeric arguments cleanly", "[Comman
     REQUIRE(!BadInf.Error.empty());
 }
 
-TEST_CASE("FormatLineupSummary outputs setpos, setang, throw mode, and stability warning", "[Commands]") {
+TEST_CASE("FormatLineupSummary outputs setpos, setang, throw mode, and stability warning",
+          "[Commands]") {
     TrialResult Best{};
     Best.Spec.Origin = Vec3{100.0f, -200.0f, 64.0f};
     Best.Spec.ViewAngle = Angle{-32.5f, 45.25f};

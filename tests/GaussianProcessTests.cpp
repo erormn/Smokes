@@ -9,7 +9,8 @@
 using Catch::Approx;
 using namespace Smokes::Optimizer;
 
-TEST_CASE("GaussianProcess fits 1D quadratic and predicts low variance near samples", "[Optimizer]") {
+TEST_CASE("GaussianProcess fits 1D quadratic and predicts low variance near samples",
+          "[Optimizer]") {
     GaussianProcess Gp(1.5, 1e-4);
     std::vector<Eigen::VectorXd> Samples;
     std::vector<double> Losses;
@@ -36,7 +37,8 @@ TEST_CASE("GaussianProcess fits 1D quadratic and predicts low variance near samp
     REQUIRE(PredFar->StdDev > PredNear->StdDev);
 }
 
-TEST_CASE("GaussianProcess handles duplicate samples without NaN or Cholesky failure", "[Optimizer]") {
+TEST_CASE("GaussianProcess handles duplicate samples without NaN or Cholesky failure",
+          "[Optimizer]") {
     GaussianProcess Gp(1.0, 1e-4);
     Eigen::VectorXd P(2);
     P << 1.0, 2.0;

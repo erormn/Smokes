@@ -16,10 +16,8 @@ constexpr int kPinPullTicks = 24;
 constexpr int kThrowReleaseTicks = 2;
 } // namespace
 
-void TrialController::StartSearch(
-    Vec3 Origin,
-    Vec3 Target,
-    Optimizer::OptimizerConfig Config) noexcept {
+void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
+                                  Optimizer::OptimizerConfig Config) noexcept {
     std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
     m_Target = Target;
@@ -44,15 +42,9 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     m_Bridge.SetMouseButtons(false, false);
     m_Bridge.SetTimescale(kNormalTimescale);
     char Cmd[192];
-    std::snprintf(
-        Cmd,
-        sizeof(Cmd),
-        "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-        Spec.Origin.X,
-        Spec.Origin.Y,
-        Spec.Origin.Z,
-        Spec.ViewAngle.Pitch,
-        Spec.ViewAngle.Yaw);
+    std::snprintf(Cmd, sizeof(Cmd), "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z, Spec.ViewAngle.Pitch,
+                  Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
     m_Bridge.PrintChat("[Smokes] Teleported & aimed at best lineup (throw manually to test).");
 }
@@ -77,8 +69,7 @@ void TrialController::BeginNextTrial() noexcept {
     }
     const auto Next = m_Optimizer->SuggestNext();
     if (!Next.has_value()) {
-        if (const auto Best = m_Optimizer->GetBestResult();
-            Best.has_value() && !Best->TimedOut) {
+        if (const auto Best = m_Optimizer->GetBestResult(); Best.has_value() && !Best->TimedOut) {
             m_Bridge.PrintChat(
                 Commands::FormatLineupSummary(*Best, m_Optimizer->GetStabilityReport()));
         } else {
@@ -116,10 +107,7 @@ void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedO
     BeginNextTrial();
 }
 
-void TrialController::OnTick(
-    InputButtons& OutButtons,
-    Angle& OutAngle,
-    float DeltaTime) noexcept {
+void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept {
     std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::Idle || !m_CurrentSpec.has_value()) {
         return;
@@ -135,15 +123,9 @@ void TrialController::OnTick(
             m_Bridge.SetTimescale(kNormalTimescale);
             m_Bridge.ExecuteCommand("ent_remove_all smokegrenade_projectile");
             char Cmd[192];
-            std::snprintf(
-                Cmd,
-                sizeof(Cmd),
-                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-                Spec.Origin.X,
-                Spec.Origin.Y,
-                Spec.Origin.Z,
-                Spec.ViewAngle.Pitch,
-                Spec.ViewAngle.Yaw);
+            std::snprintf(Cmd, sizeof(Cmd),
+                          "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8", Spec.Origin.X,
+                          Spec.Origin.Y, Spec.Origin.Z, Spec.ViewAngle.Pitch, Spec.ViewAngle.Yaw);
             m_Bridge.ExecuteCommand(Cmd);
             m_Bridge.ZeroVelocity();
         }
@@ -173,8 +155,10 @@ void TrialController::OnTick(
         break;
     }
     case TrialState::RunHold: {
-        OutButtons.Attack = (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
-        OutButtons.Attack2 = (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        OutButtons.Attack =
+            (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        OutButtons.Attack2 =
+            (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Forward = true;
         if (m_StateTicks == 0) {
             m_Bridge.ExecuteCommand("+forward");
@@ -188,12 +172,12 @@ void TrialController::OnTick(
     }
     case TrialState::Throw: {
         // Release buttons on throw tick; apply Jump / W+Jump if requested.
-        const bool NeedsJump = (Spec.Mode.Move == MoveMode::Jump ||
-                                Spec.Mode.Move == MoveMode::WJump ||
-                                Spec.Mode.Move == MoveMode::RunJump);
-        const bool NeedsForward = (Spec.Mode.Move == MoveMode::WJump ||
-                                   Spec.Mode.Move == MoveMode::Run ||
-                                   Spec.Mode.Move == MoveMode::RunJump);
+        const bool NeedsJump =
+            (Spec.Mode.Move == MoveMode::Jump || Spec.Mode.Move == MoveMode::WJump ||
+             Spec.Mode.Move == MoveMode::RunJump);
+        const bool NeedsForward =
+            (Spec.Mode.Move == MoveMode::WJump || Spec.Mode.Move == MoveMode::Run ||
+             Spec.Mode.Move == MoveMode::RunJump);
         OutButtons.Jump = NeedsJump && (m_StateTicks == 0);
         OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
         if (m_StateTicks == 0) {

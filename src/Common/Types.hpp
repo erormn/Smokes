@@ -19,19 +19,9 @@ struct Angle {
     float Yaw = 0.0f;
 };
 
-enum class ButtonMode {
-    Lmb,
-    Rmb,
-    LmbRmb
-};
+enum class ButtonMode { Lmb, Rmb, LmbRmb };
 
-enum class MoveMode {
-    Stand,
-    Jump,
-    WJump,
-    Run,
-    RunJump
-};
+enum class MoveMode { Stand, Jump, WJump, Run, RunJump };
 
 struct ThrowMode {
     ButtonMode Button = ButtonMode::Lmb;

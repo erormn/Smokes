@@ -123,11 +123,13 @@ Eigen::VectorXd SmokeOptimizer::EncodeSpec(const ThrowSpec& Spec) const noexcept
     return X;
 }
 
-ThrowSpec SmokeOptimizer::DecodePoint(const Eigen::VectorXd& NormPoint, ThrowMode Mode) const noexcept {
+ThrowSpec SmokeOptimizer::DecodePoint(const Eigen::VectorXd& NormPoint,
+                                      ThrowMode Mode) const noexcept {
     const double U0 = std::clamp(NormPoint(0), 0.0, 1.0);
     const double U1 = std::clamp(NormPoint(1), 0.0, 1.0);
     const float Pitch = static_cast<float>(kPitchMin + U0 * (kPitchMax - kPitchMin));
-    const float DeltaYaw = static_cast<float>(-m_Config.YawMarginDeg + U1 * (2.0 * m_Config.YawMarginDeg));
+    const float DeltaYaw =
+        static_cast<float>(-m_Config.YawMarginDeg + U1 * (2.0 * m_Config.YawMarginDeg));
     const float Yaw = NormalizeYaw(m_BaseYaw + DeltaYaw);
 
     int RunTicks = 0;
@@ -219,7 +221,8 @@ void SmokeOptimizer::QueueStabilityChecks() noexcept {
     }};
     for (const auto& Off : Offsets) {
         ThrowSpec Perturbed = Base;
-        Perturbed.ViewAngle.Pitch = std::clamp(Base.ViewAngle.Pitch + Off.Pitch, kPitchMin, kPitchMax);
+        Perturbed.ViewAngle.Pitch =
+            std::clamp(Base.ViewAngle.Pitch + Off.Pitch, kPitchMin, kPitchMax);
         Perturbed.ViewAngle.Yaw = NormalizeYaw(Base.ViewAngle.Yaw + Off.Yaw);
         m_StabilityQueue.push_back(Perturbed);
     }
@@ -254,7 +257,8 @@ void SmokeOptimizer::Observe(const TrialResult& Result) noexcept {
         }
         if (m_StabilityObserved >= static_cast<int>(m_StabilityQueue.size())) {
             const int Total = static_cast<int>(m_StabilityQueue.size());
-            m_StabilityReport = StabilityReport{m_StabilityPassed, Total, m_StabilityPassed == Total};
+            m_StabilityReport =
+                StabilityReport{m_StabilityPassed, Total, m_StabilityPassed == Total};
             m_Phase = SearchPhase::Done;
         }
         return;
@@ -275,7 +279,8 @@ void SmokeOptimizer::Observe(const TrialResult& Result) noexcept {
         m_BestResult = Result;
     }
 
-    if ((!Result.TimedOut && Result.Loss <= m_Config.Tolerance) || m_TrialCount >= m_Config.Budget) {
+    if ((!Result.TimedOut && Result.Loss <= m_Config.Tolerance) ||
+        m_TrialCount >= m_Config.Budget) {
         QueueStabilityChecks();
     }
 }

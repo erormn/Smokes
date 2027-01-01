@@ -33,9 +33,7 @@ constexpr float kPitchOffsetDeg = 9.75f;
 }
 } // namespace
 
-std::optional<Vec3> SimulateSmoke(
-    const ThrowSpec& Spec,
-    const IWorldTracer& Tracer) noexcept {
+std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer) noexcept {
     float Ratio = 1.0f;
     if (Spec.Mode.Button == ButtonMode::LmbRmb) {
         Ratio = 0.5f;
@@ -53,8 +51,7 @@ std::optional<Vec3> SimulateSmoke(
     const Vec3 ForwardXY{std::cos(YawRad), std::sin(YawRad), 0.0f};
 
     Vec3 PlayerVel{};
-    if (Spec.Mode.Move == MoveMode::Jump ||
-        Spec.Mode.Move == MoveMode::WJump ||
+    if (Spec.Mode.Move == MoveMode::Jump || Spec.Mode.Move == MoveMode::WJump ||
         Spec.Mode.Move == MoveMode::RunJump) {
         PlayerVel.Z = 280.0f; // * 1.25 = 350.0 u/s calibrated CS2 jumpthrow Z impulse
     }
@@ -117,11 +114,8 @@ std::optional<Vec3> SimulateSmoke(
     return std::nullopt;
 }
 
-TrialResult RefineLineup(
-    const TrialResult& InitialBest,
-    Vec3 Target,
-    const IWorldTracer& Tracer,
-    int MaxEvals) noexcept {
+TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWorldTracer& Tracer,
+                         int MaxEvals) noexcept {
     TrialResult Best = InitialBest;
     if (Best.TimedOut) {
         return Best;

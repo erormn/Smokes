@@ -11,9 +11,9 @@
 
 using Smokes::Vec3;
 using Smokes::Map::MapGeometry;
+using Smokes::Optimizer::OptimizerConfig;
 using Smokes::Optimizer::SimulateSmoke;
 using Smokes::Optimizer::SmokeOptimizer;
-using Smokes::Optimizer::OptimizerConfig;
 
 TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]") {
     const std::filesystem::path MapPath = "d:/Projects/Smokes/maps/de_dust2.s2mg";
@@ -23,9 +23,10 @@ TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]
     }
 
     const auto LoadStart = std::chrono::steady_clock::now();
-    const auto GeoOpt    = MapGeometry::LoadFromFile(MapPath);
-    const auto LoadMs    = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - LoadStart).count();
+    const auto GeoOpt = MapGeometry::LoadFromFile(MapPath);
+    const auto LoadMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - LoadStart)
+                            .count();
 
     REQUIRE(GeoOpt.has_value());
     const MapGeometry& Geo = *GeoOpt;
@@ -50,27 +51,40 @@ TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]
         Vec3 ExpectedLand;
     };
     const RealLineup Lineups[] = {
-        {"T-Spawn -> Xbox (Jump)", {-299.968750f, -1163.968750f, 77.683273f}, {-12.143991f, 90.101135f}, Smokes::MoveMode::Jump, {-304.313599f, 1429.908203f, -27.968750f}},
-        {"T-Spawn -> Long Doors Anti-Molly (Jump)", {-299.968750f, -1163.957153f, 77.682747f}, {1.233176f, 57.401138f}, Smokes::MoveMode::Jump, {708.364624f, 563.221619f, 0.566403f}},
-        {"Elevator -> Long Doors (Jump)", {1004.971375f, 2379.968750f, 27.468996f}, {-24.757597f, -102.124916f}, Smokes::MoveMode::Jump, {539.068115f, 650.853088f, 1.418089f}},
+        {"T-Spawn -> Xbox (Jump)",
+         {-299.968750f, -1163.968750f, 77.683273f},
+         {-12.143991f, 90.101135f},
+         Smokes::MoveMode::Jump,
+         {-304.313599f, 1429.908203f, -27.968750f}},
+        {"T-Spawn -> Long Doors Anti-Molly (Jump)",
+         {-299.968750f, -1163.957153f, 77.682747f},
+         {1.233176f, 57.401138f},
+         Smokes::MoveMode::Jump,
+         {708.364624f, 563.221619f, 0.566403f}},
+        {"Elevator -> Long Doors (Jump)",
+         {1004.971375f, 2379.968750f, 27.468996f},
+         {-24.757597f, -102.124916f},
+         Smokes::MoveMode::Jump,
+         {539.068115f, 650.853088f, 1.418089f}},
     };
 
     for (const auto& L : Lineups) {
         for (const auto Mode : {Smokes::MoveMode::Stand, Smokes::MoveMode::Jump}) {
             Smokes::ThrowSpec Spec{};
-            Spec.Origin    = L.EyeStart;
+            Spec.Origin = L.EyeStart;
             Spec.ViewAngle = L.Aim;
-            Spec.Mode      = {Smokes::ButtonMode::Lmb, Mode};
+            Spec.Mode = {Smokes::ButtonMode::Lmb, Mode};
             const auto Sim = SimulateSmoke(Spec, Geo);
             if (Sim.has_value()) {
                 const double Err = Smokes::ComputeLoss(*Sim, L.ExpectedLand);
-                std::cout << "  [" << L.Name << " | " << (Mode == Smokes::MoveMode::Jump ? "Jump" : "Stand")
-                          << "] Sim=(" << Sim->X << ", " << Sim->Y << ", " << Sim->Z
-                          << ") Exp=(" << L.ExpectedLand.X << ", " << L.ExpectedLand.Y << ", " << L.ExpectedLand.Z
-                          << ") Err=" << Err << "u\n";
+                std::cout << "  [" << L.Name << " | "
+                          << (Mode == Smokes::MoveMode::Jump ? "Jump" : "Stand") << "] Sim=("
+                          << Sim->X << ", " << Sim->Y << ", " << Sim->Z << ") Exp=("
+                          << L.ExpectedLand.X << ", " << L.ExpectedLand.Y << ", "
+                          << L.ExpectedLand.Z << ") Err=" << Err << "u\n";
             } else {
-                std::cout << "  [" << L.Name << " | " << (Mode == Smokes::MoveMode::Jump ? "Jump" : "Stand")
-                          << "] TIMEOUT\n";
+                std::cout << "  [" << L.Name << " | "
+                          << (Mode == Smokes::MoveMode::Jump ? "Jump" : "Stand") << "] TIMEOUT\n";
             }
         }
     }
@@ -80,11 +94,11 @@ TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]
     const Vec3 Target{-406.9f, 1633.0f, -126.1f};
     OptimizerConfig Cfg{};
     Cfg.Tolerance = 32.0;
-    Cfg.Budget    = 150;
+    Cfg.Budget = 150;
 
     SmokeOptimizer Opt(Origin, Target, Cfg);
     const auto SimStart = std::chrono::steady_clock::now();
-    int Trials          = 0;
+    int Trials = 0;
     while (auto Spec = Opt.SuggestNext()) {
         ++Trials;
         const auto Land = SimulateSmoke(*Spec, Geo);
@@ -92,24 +106,24 @@ TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]
         Res.Spec = *Spec;
         if (Land.has_value()) {
             Res.DetonationPos = *Land;
-            Res.Loss          = Smokes::ComputeLoss(*Land, Target);
-            Res.TimedOut      = false;
+            Res.Loss = Smokes::ComputeLoss(*Land, Target);
+            Res.TimedOut = false;
         } else {
-            Res.Loss     = Smokes::kTimeoutLoss;
+            Res.Loss = Smokes::kTimeoutLoss;
             Res.TimedOut = true;
         }
         Opt.Observe(Res);
     }
     const auto BestOpt = Opt.GetBestResult();
-    const auto SimMs   = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - SimStart).count();
+    const auto SimMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - SimStart)
+                           .count();
 
     REQUIRE(BestOpt.has_value());
     REQUIRE(BestOpt->DetonationPos.has_value());
     const Vec3 Land = *BestOpt->DetonationPos;
-    std::cout << "[Dust2 S2MG] Load=" << LoadMs << "ms | Trials=" << Trials
-              << " in " << SimMs << "ms | BestDist=" << BestOpt->Loss
-              << "u | Pitch=" << BestOpt->Spec.ViewAngle.Pitch
-              << " Yaw=" << BestOpt->Spec.ViewAngle.Yaw
-              << " Land=(" << Land.X << ", " << Land.Y << ", " << Land.Z << ")\n";
+    std::cout << "[Dust2 S2MG] Load=" << LoadMs << "ms | Trials=" << Trials << " in " << SimMs
+              << "ms | BestDist=" << BestOpt->Loss << "u | Pitch=" << BestOpt->Spec.ViewAngle.Pitch
+              << " Yaw=" << BestOpt->Spec.ViewAngle.Yaw << " Land=(" << Land.X << ", " << Land.Y
+              << ", " << Land.Z << ")\n";
 }

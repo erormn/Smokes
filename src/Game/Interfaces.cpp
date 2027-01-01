@@ -16,7 +16,8 @@ namespace Smokes::Game {
 namespace {
 using CreateInterfaceFn = void* (*)(const char* Name, int* ReturnCode);
 
-[[nodiscard]] void* ResolveInterface(const wchar_t* ModuleName, const char* InterfaceName) noexcept {
+[[nodiscard]] void* ResolveInterface(const wchar_t* ModuleName,
+                                     const char* InterfaceName) noexcept {
     HMODULE Mod = ::GetModuleHandleW(ModuleName);
     if (Mod == nullptr) {
         return nullptr;
@@ -36,8 +37,8 @@ bool Cs2GameBridge::Initialize() noexcept {
         if (void* Hit = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerPtr);
             Hit != nullptr) {
             // 48 39 05 <disp32> -> RIP-relative address at Hit + 7 + disp32
-            const auto Disp = *reinterpret_cast<const std::int32_t*>(
-                static_cast<const std::byte*>(Hit) + 3);
+            const auto Disp =
+                *reinterpret_cast<const std::int32_t*>(static_cast<const std::byte*>(Hit) + 3);
             const auto* GlobalPtr =
                 reinterpret_cast<void* const*>(static_cast<const std::byte*>(Hit) + 7 + Disp);
             m_GameEventManager = *GlobalPtr;
@@ -46,12 +47,13 @@ bool Cs2GameBridge::Initialize() noexcept {
             m_GameEventManager =
                 *reinterpret_cast<void**>(m_ClientBase + PatternTable::kGameEventManagerRva);
         }
-        if (void* TraceHitPtr = FindModulePattern(L"client.dll", PatternTable::kGameTraceManagerPtr);
+        if (void* TraceHitPtr =
+                FindModulePattern(L"client.dll", PatternTable::kGameTraceManagerPtr);
             TraceHitPtr != nullptr) {
             const auto Disp = *reinterpret_cast<const std::int32_t*>(
                 static_cast<const std::byte*>(TraceHitPtr) + 3);
-            const auto* GlobalPtr =
-                reinterpret_cast<void* const*>(static_cast<const std::byte*>(TraceHitPtr) + 7 + Disp);
+            const auto* GlobalPtr = reinterpret_cast<void* const*>(
+                static_cast<const std::byte*>(TraceHitPtr) + 7 + Disp);
             m_TraceManager = *GlobalPtr;
         }
     }
@@ -89,14 +91,13 @@ void Cs2GameBridge::ExecuteCommand(std::string_view Cmd) noexcept {
     if (m_EngineClient == nullptr || m_ExecuteClientCmdFn == nullptr || Cmd.empty()) {
         return;
     }
-    using ExecuteClientCmdFn = void(__fastcall*)(
-        void*, unsigned int, const char*, char, std::int64_t, std::int64_t);
+    using ExecuteClientCmdFn =
+        void(__fastcall*)(void*, unsigned int, const char*, char, std::int64_t, std::int64_t);
     char Buf[512];
     const std::size_t Len = (Cmd.size() < sizeof(Buf) - 1) ? Cmd.size() : (sizeof(Buf) - 1);
     std::memcpy(Buf, Cmd.data(), Len);
     Buf[Len] = '\0';
-    reinterpret_cast<ExecuteClientCmdFn>(m_ExecuteClientCmdFn)(
-        m_EngineClient, 0, Buf, 1, 0, 0);
+    reinterpret_cast<ExecuteClientCmdFn>(m_ExecuteClientCmdFn)(m_EngineClient, 0, Buf, 1, 0, 0);
 }
 
 void Cs2GameBridge::SetTimescale(float Scale) noexcept {
@@ -148,11 +149,11 @@ Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {
     std::uintptr_t PawnPtr = 0;
     if (m_GetLocalPawnFn != nullptr) {
         using GetLocalPawnFn = void*(__fastcall*)(int);
-        PawnPtr = reinterpret_cast<std::uintptr_t>(
-            reinterpret_cast<GetLocalPawnFn>(m_GetLocalPawnFn)(0));
-    } else if (m_ClientBase != 0) {
         PawnPtr =
-            *reinterpret_cast<const std::uintptr_t*>(m_ClientBase + PatternTable::kLocalPlayerPawnRva);
+            reinterpret_cast<std::uintptr_t>(reinterpret_cast<GetLocalPawnFn>(m_GetLocalPawnFn)(0));
+    } else if (m_ClientBase != 0) {
+        PawnPtr = *reinterpret_cast<const std::uintptr_t*>(m_ClientBase +
+                                                           PatternTable::kLocalPlayerPawnRva);
     }
     if (PawnPtr == 0) {
         return Vec3{};
@@ -164,10 +165,8 @@ std::optional<Vec3> Cs2GameBridge::RaycastTarget() const noexcept {
     return std::nullopt;
 }
 
-Optimizer::TraceHit Cs2GameBridge::TraceHull(
-    Vec3 Start,
-    Vec3 End,
-    float HalfExtent) const noexcept {
+Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,
+                                             float HalfExtent) const noexcept {
     Optimizer::TraceHit Out{End, Vec3{0.0f, 0.0f, 1.0f}, 1.0f};
     if (m_TraceManager == nullptr || m_TraceShapeFn == nullptr) {
         return Out;
@@ -203,15 +202,14 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(
             using GetLocalPawnFn = void*(__fastcall*)(int);
             LocalPawn = reinterpret_cast<GetLocalPawnFn>(m_GetLocalPawnFn)(0);
         }
-        reinterpret_cast<InitFilterFn>(m_TraceInitFilterFn)(
-            &Filter, LocalPawn, 0x1C3003ULL, 4, 7);
+        reinterpret_cast<InitFilterFn>(m_TraceInitFilterFn)(&Filter, LocalPawn, 0x1C3003ULL, 4, 7);
     }
 
     Source2GameTrace Trace{};
     using TraceShapeFn =
         bool(__fastcall*)(void*, const Source2Ray*, const Vec3*, const Vec3*, void*, void*);
-    reinterpret_cast<TraceShapeFn>(m_TraceShapeFn)(
-        m_TraceManager, &Ray, &Start, &End, &Filter, &Trace);
+    reinterpret_cast<TraceShapeFn>(m_TraceShapeFn)(m_TraceManager, &Ray, &Start, &End, &Filter,
+                                                   &Trace);
 
     const float Fraction = *reinterpret_cast<const float*>(Trace.Raw + 0xAC);
     if (Fraction < 1.0f && Fraction >= 0.0f) {

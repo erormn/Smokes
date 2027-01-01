@@ -9,15 +9,7 @@
 
 namespace Smokes::Commands {
 
-enum class CommandKind {
-    None,
-    SetTargetCrosshair,
-    SetTargetHere,
-    Find,
-    Stop,
-    Demo,
-    Status
-};
+enum class CommandKind { None, SetTargetCrosshair, SetTargetHere, Find, Stop, Demo, Status };
 
 struct ParsedCommand {
     CommandKind Kind = CommandKind::None;
@@ -30,8 +22,7 @@ struct ParsedCommand {
 
 [[nodiscard]] std::string FormatThrowMode(ThrowMode Mode);
 
-[[nodiscard]] std::string FormatLineupSummary(
-    const TrialResult& Best,
-    std::optional<Optimizer::StabilityReport> Stability);
+[[nodiscard]] std::string FormatLineupSummary(const TrialResult& Best,
+                                              std::optional<Optimizer::StabilityReport> Stability);
 
 } // namespace Smokes::Commands
