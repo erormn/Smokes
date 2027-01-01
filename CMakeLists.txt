@@ -65,6 +65,16 @@ add_library(SmokesCore STATIC
 target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
 
+add_library(Smokes SHARED
+    src/Smokes.cpp
+)
+target_link_libraries(Smokes PRIVATE SmokesCore)
+
+add_executable(SmokesInjector
+    tools/Injector/Main.cpp
+)
+target_link_libraries(SmokesInjector PRIVATE SmokesCore)
+
 if(SMOKES_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(
