@@ -38,6 +38,13 @@ bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexc
         InputButtons Buttons{};
         Angle View{};
         Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
+        if (Input != nullptr) {
+            auto* ViewAngles = reinterpret_cast<float*>(
+                static_cast<std::byte*>(Input) + PatternTable::kInputViewAnglesOffset);
+            ViewAngles[0] = View.Pitch;
+            ViewAngles[1] = View.Yaw;
+            ViewAngles[2] = 0.0f;
+        }
     }
     s_InFlight.fetch_sub(1, std::memory_order_acq_rel);
     return Result;

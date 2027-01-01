@@ -21,7 +21,9 @@ public:
 private:
     void* m_EngineClient = nullptr;
     void* m_GameEventManager = nullptr;
-    void* m_ChatPrintFn = nullptr;
+    void* m_ExecuteClientCmdFn = nullptr;
+    void* m_Tier0MsgFn = nullptr;
+    std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
 };
 

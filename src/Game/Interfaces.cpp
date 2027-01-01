@@ -2,7 +2,9 @@
 
 #include "Game/Offsets.hpp"
 
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -30,21 +32,42 @@ using CreateInterfaceFn = void* (*)(const char* Name, int* ReturnCode);
 bool Cs2GameBridge::Initialize() noexcept {
     m_EngineClient = ResolveInterface(L"engine2.dll", "Source2EngineToClient001");
     m_GameEventManager = ResolveInterface(L"engine2.dll", "GAMEEVENTSMANAGER002");
-    m_ChatPrintFn = FindModulePattern(L"client.dll", PatternTable::kChatPrint);
-    m_Initialized = (m_EngineClient != nullptr);
+    m_ExecuteClientCmdFn = FindModulePattern(L"engine2.dll", PatternTable::kExecuteClientCmd);
+    if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
+        auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
+        if (VTable != nullptr) {
+            m_ExecuteClientCmdFn = VTable[PatternTable::kExecuteClientCmdVTableIndex];
+        }
+    }
+    if (HMODULE Tier0 = ::GetModuleHandleW(L"tier0.dll"); Tier0 != nullptr) {
+        m_Tier0MsgFn = reinterpret_cast<void*>(::GetProcAddress(Tier0, "Msg"));
+    }
+    m_ClientBase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"client.dll"));
+    m_Initialized = (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr);
     return m_Initialized;
 }
 
 void Cs2GameBridge::Shutdown() noexcept {
     m_EngineClient = nullptr;
     m_GameEventManager = nullptr;
-    m_ChatPrintFn = nullptr;
+    m_ExecuteClientCmdFn = nullptr;
+    m_Tier0MsgFn = nullptr;
+    m_ClientBase = 0;
     m_Initialized = false;
 }
 
 void Cs2GameBridge::ExecuteCommand(std::string_view Cmd) noexcept {
-    (void)Cmd;
-    // Routed through IEngineClient::ClientCmd_Unrestricted when attached to live CS2.
+    if (m_EngineClient == nullptr || m_ExecuteClientCmdFn == nullptr || Cmd.empty()) {
+        return;
+    }
+    using ExecuteClientCmdFn = void(__fastcall*)(
+        void*, unsigned int, const char*, char, std::int64_t, std::int64_t);
+    char Buf[512];
+    const std::size_t Len = (Cmd.size() < sizeof(Buf) - 1) ? Cmd.size() : (sizeof(Buf) - 1);
+    std::memcpy(Buf, Cmd.data(), Len);
+    Buf[Len] = '\0';
+    reinterpret_cast<ExecuteClientCmdFn>(m_ExecuteClientCmdFn)(
+        m_EngineClient, 0, Buf, 1, 0, 0);
 }
 
 void Cs2GameBridge::SetTimescale(float Scale) noexcept {
@@ -54,16 +77,32 @@ void Cs2GameBridge::SetTimescale(float Scale) noexcept {
 }
 
 void Cs2GameBridge::ZeroVelocity() noexcept {
-    // Server-side local-player velocity zeroing in listen server (fallback: settle ticks).
+    // Fallback settle ticks in TrialController::OnTick handle residual velocity safely.
 }
 
 void Cs2GameBridge::PrintChat(std::string_view Msg) noexcept {
-    (void)Msg;
-    // Routed through client.dll chat print / console output in live CS2.
+    if (m_Tier0MsgFn == nullptr || Msg.empty()) {
+        return;
+    }
+    using MsgFn = void(__cdecl*)(const char*, ...);
+    char Buf[512];
+    const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
+    std::memcpy(Buf, Msg.data(), Len);
+    Buf[Len] = '\n';
+    Buf[Len + 1] = '\0';
+    reinterpret_cast<MsgFn>(m_Tier0MsgFn)("%s", Buf);
 }
 
 Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {
-    return Vec3{};
+    if (m_ClientBase == 0) {
+        return Vec3{};
+    }
+    const auto PawnPtr =
+        *reinterpret_cast<const std::uintptr_t*>(m_ClientBase + PatternTable::kLocalPlayerPawnRva);
+    if (PawnPtr == 0) {
+        return Vec3{};
+    }
+    return *reinterpret_cast<const Vec3*>(PawnPtr + PatternTable::kOldOriginOffset);
 }
 
 std::optional<Vec3> Cs2GameBridge::RaycastTarget() const noexcept {
