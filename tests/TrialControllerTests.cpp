@@ -20,6 +20,10 @@ public:
         LastTimescale = Scale;
         Timescales.push_back(Scale);
     }
+    void SetMouseButtons(bool LmbDown, bool RmbDown) noexcept override {
+        LastLmb = LmbDown;
+        LastRmb = RmbDown;
+    }
     void ZeroVelocity() noexcept override { ++VelocityZeroCount; }
     void PrintChat(std::string_view Msg) noexcept override {
         ChatLog.emplace_back(Msg);
@@ -31,6 +35,8 @@ public:
     std::vector<float> Timescales;
     std::vector<std::string> ChatLog;
     float LastTimescale = 1.0f;
+    bool LastLmb = false;
+    bool LastRmb = false;
     int VelocityZeroCount = 0;
     Vec3 PlayerPos{0.0f, 0.0f, 0.0f};
     Vec3 RaycastPos{1000.0f, 0.0f, 0.0f};

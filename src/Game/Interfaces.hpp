@@ -13,6 +13,7 @@ public:
 
     void ExecuteCommand(std::string_view Cmd) noexcept override;
     void SetTimescale(float Scale) noexcept override;
+    void SetMouseButtons(bool LmbDown, bool RmbDown) noexcept override;
     void ZeroVelocity() noexcept override;
     void PrintChat(std::string_view Msg) noexcept override;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;

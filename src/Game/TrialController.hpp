@@ -22,6 +22,7 @@ public:
     virtual ~IGameBridge() = default;
     virtual void ExecuteCommand(std::string_view Cmd) noexcept = 0;
     virtual void SetTimescale(float Scale) noexcept = 0;
+    virtual void SetMouseButtons(bool LmbDown, bool RmbDown) noexcept = 0;
     virtual void ZeroVelocity() noexcept = 0;
     virtual void PrintChat(std::string_view Msg) noexcept = 0;
     [[nodiscard]] virtual Vec3 GetPlayerPos() const noexcept = 0;

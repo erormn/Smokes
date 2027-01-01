@@ -92,6 +92,28 @@ void Cs2GameBridge::SetTimescale(float Scale) noexcept {
     ExecuteCommand(Buf);
 }
 
+void Cs2GameBridge::SetMouseButtons(bool LmbDown, bool RmbDown) noexcept {
+    INPUT Inputs[2]{};
+    UINT Count = 0;
+    static bool s_PrevLmb = false;
+    static bool s_PrevRmb = false;
+    if (LmbDown != s_PrevLmb) {
+        Inputs[Count].type = INPUT_MOUSE;
+        Inputs[Count].mi.dwFlags = LmbDown ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+        ++Count;
+        s_PrevLmb = LmbDown;
+    }
+    if (RmbDown != s_PrevRmb) {
+        Inputs[Count].type = INPUT_MOUSE;
+        Inputs[Count].mi.dwFlags = RmbDown ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP;
+        ++Count;
+        s_PrevRmb = RmbDown;
+    }
+    if (Count > 0) {
+        ::SendInput(Count, Inputs, sizeof(INPUT));
+    }
+}
+
 void Cs2GameBridge::ZeroVelocity() noexcept {
     // Fallback settle ticks in TrialController::OnTick handle residual velocity safely.
 }

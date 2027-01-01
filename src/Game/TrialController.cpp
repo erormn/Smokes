@@ -54,8 +54,7 @@ void TrialController::Stop() noexcept {
     m_CurrentSpec.reset();
     m_StateTicks = 0;
     m_FlightElapsed = 0.0f;
-    m_Bridge.ExecuteCommand("-attack");
-    m_Bridge.ExecuteCommand("-attack2");
+    m_Bridge.SetMouseButtons(false, false);
     m_Bridge.ExecuteCommand("-jump");
     m_Bridge.ExecuteCommand("-forward");
     m_Bridge.SetTimescale(kNormalTimescale);
@@ -154,12 +153,7 @@ void TrialController::OnTick(
         OutButtons.Attack = UseLmb;
         OutButtons.Attack2 = UseRmb;
         if (m_StateTicks == 0) {
-            if (UseLmb) {
-                m_Bridge.ExecuteCommand("+attack");
-            }
-            if (UseRmb) {
-                m_Bridge.ExecuteCommand("+attack2");
-            }
+            m_Bridge.SetMouseButtons(UseLmb, UseRmb);
         }
         ++m_StateTicks;
         if (m_StateTicks >= kPinPullTicks) {
@@ -199,12 +193,7 @@ void TrialController::OnTick(
             if (NeedsJump) {
                 m_Bridge.ExecuteCommand("+jump");
             }
-            if (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb) {
-                m_Bridge.ExecuteCommand("-attack");
-            }
-            if (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb) {
-                m_Bridge.ExecuteCommand("-attack2");
-            }
+            m_Bridge.SetMouseButtons(false, false);
         } else {
             if (NeedsJump) {
                 m_Bridge.ExecuteCommand("-jump");
