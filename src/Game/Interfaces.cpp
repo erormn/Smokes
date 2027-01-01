@@ -192,7 +192,7 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(
     Source2Ray Ray{};
     Ray.Mins = Vec3{-HalfExtent, -HalfExtent, -HalfExtent};
     Ray.Maxs = Vec3{HalfExtent, HalfExtent, HalfExtent};
-    Ray.Type = 1;
+    Ray.Type = 0; // RAY_TYPE_LINE (0=Line, 1=Sphere, 2=Hull)
 
     Source2TraceFilter Filter{};
     if (m_TraceInitFilterFn != nullptr) {

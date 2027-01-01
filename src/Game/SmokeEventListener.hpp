@@ -188,13 +188,17 @@ public:
                     }
                     const Optimizer::StabilityReport Stab{StabPassed, 4, StabPassed == 4};
 
-                    char DoneBuf[128];
+                    char DoneBuf[192];
+                    const Vec3 SimLand = Refined.DetonationPos.value_or(Vec3{});
                     std::snprintf(
                         DoneBuf,
                         sizeof(DoneBuf),
-                        "[Smokes] Simulated %d throws + refine in %lld ms!",
+                        "[Smokes] Simulated %d throws + refine in %lld ms! SimLand=(%.1f, %.1f, %.1f)",
                         Opt.GetTrialCount(),
-                        static_cast<long long>(Ms));
+                        static_cast<long long>(Ms),
+                        SimLand.X,
+                        SimLand.Y,
+                        SimLand.Z);
                     m_Bridge->PrintChat(DoneBuf);
                     m_Bridge->PrintChat(Commands::FormatLineupSummary(Refined, Stab));
                 } else {
