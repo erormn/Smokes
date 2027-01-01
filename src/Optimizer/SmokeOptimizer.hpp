@@ -15,6 +15,7 @@ struct OptimizerConfig {
     int Budget = 150;
     int WarmStartPerMode = 4;
     float YawMarginDeg = 45.0f;
+    float SpotRadius = 96.0f;
     bool StaticOnly = true;
 };
 

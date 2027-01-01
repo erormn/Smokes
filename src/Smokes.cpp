@@ -36,9 +36,18 @@ UINT WINAPI GetRawInputBufferDetour(PRAWINPUT Data, PUINT Size, UINT SizeHeader)
             constexpr USHORT kMouseButtonsMask =
                 RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_DOWN |
                 RI_MOUSE_RIGHT_BUTTON_UP;
+            const bool Picking = Ctrl->IsPickingTarget();
             PRAWINPUT Cur = Data;
             for (UINT I = 0; I < Count; ++I) {
                 if (Cur->header.dwType == RIM_TYPEMOUSE) {
+                    if (Picking && (Cur->data.mouse.usButtonFlags & RI_MOUSE_WHEEL) != 0) {
+                        const SHORT Delta = static_cast<SHORT>(Cur->data.mouse.usButtonData);
+                        const int Notches = (Delta >= 0)
+                                                ? ((Delta + WHEEL_DELTA / 2) / WHEEL_DELTA)
+                                                : ((Delta - WHEEL_DELTA / 2) / WHEEL_DELTA);
+                        Ctrl->OnPickScroll(Notches);
+                        Cur->data.mouse.usButtonFlags &= static_cast<USHORT>(~RI_MOUSE_WHEEL);
+                    }
                     Cur->data.mouse.usButtonFlags &= static_cast<USHORT>(~kMouseButtonsMask);
                 }
                 const auto NextAddr =

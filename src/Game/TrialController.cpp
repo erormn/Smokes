@@ -47,17 +47,38 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     const Vec3 V{N.Y * U.Z - N.Z * U.Y, N.Z * U.X - N.X * U.Z, N.X * U.Y - N.Y * U.X};
 
     const auto* Tracer = Bridge.GetWorldTracer();
+    const bool IsFloor = (N.Z > 0.7f);
     const Vec3 CenterAir{Hit.EndPos.X + N.X * 2.0f, Hit.EndPos.Y + N.Y * 2.0f,
                          Hit.EndPos.Z + N.Z * 2.0f};
     auto ProjectOntoSurface = [&](Vec3 Raw, float Rad) noexcept -> Vec3 {
         if (Tracer != nullptr) {
+            if (IsFloor) {
+                // Floor/ramp mode: trace at step-up height (+20u) to clear curbs & stairs,
+                // stop cleanly at real walls, then snap down onto the ground/sidewalk.
+                const Vec3 StepStart{Hit.EndPos.X, Hit.EndPos.Y, Hit.EndPos.Z + 20.0f};
+                const Vec3 StepEnd{Raw.X, Raw.Y, Raw.Z + 20.0f};
+                const auto WallHit = Tracer->TraceHull(StepStart, StepEnd, 0.0f);
+                const Vec3 DropTop =
+                    (WallHit.Fraction < 1.0f)
+                        ? Vec3{WallHit.EndPos.X + WallHit.Normal.X * 2.0f,
+                               WallHit.EndPos.Y + WallHit.Normal.Y * 2.0f, WallHit.EndPos.Z}
+                        : StepEnd;
+                const Vec3 DropBot{DropTop.X, DropTop.Y, DropTop.Z - 72.0f};
+                const auto FloorHit = Tracer->TraceHull(DropTop, DropBot, 0.0f);
+                if (FloorHit.Fraction < 1.0f) {
+                    return Vec3{FloorHit.EndPos.X + FloorHit.Normal.X * 1.5f,
+                                FloorHit.EndPos.Y + FloorHit.Normal.Y * 1.5f,
+                                FloorHit.EndPos.Z + FloorHit.Normal.Z * 1.5f};
+                }
+                return Vec3{DropTop.X, DropTop.Y, Hit.EndPos.Z + 1.5f};
+            }
+
+            // Wall/steep-surface mode: radial trace catches concave corners and folds onto them.
             const Vec3 TargetAir{Raw.X + N.X * 2.0f, Raw.Y + N.Y * 2.0f, Raw.Z + N.Z * 2.0f};
-            // 1. Radial trace from CenterAir to TargetAir catches concave corners (walls/floors).
             const auto RadHit = Tracer->TraceHull(CenterAir, TargetAir, 0.0f);
             if (RadHit.Fraction < 1.0f) {
                 const float Rem = Rad * (1.0f - RadHit.Fraction);
                 const Vec3 WN = RadHit.Normal;
-                // Fold remaining radius along the tangent of the hit wall (outward along +N).
                 Vec3 FoldDir{N.X, N.Y, N.Z};
                 const float Dot = FoldDir.X * WN.X + FoldDir.Y * WN.Y + FoldDir.Z * WN.Z;
                 FoldDir.X -= WN.X * Dot;
@@ -81,7 +102,6 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
                 return CornerAir;
             }
 
-            // 2. Otherwise trace along -N to drape onto convex slopes, curbs, stairs, and poles.
             const Vec3 DownEnd{Raw.X - N.X * 26.0f, Raw.Y - N.Y * 26.0f, Raw.Z - N.Z * 26.0f};
             const auto SurfHit = Tracer->TraceHull(TargetAir, DownEnd, 0.0f);
             if (SurfHit.Fraction < 1.0f) {
@@ -94,20 +114,21 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     };
 
     constexpr float kLineDur = 0.017f;
-    constexpr int kSegments = 32;
+    constexpr int kMaxSegments = 48;
+    const int Segments = (Radius > 80.0f) ? 48 : 32;
     constexpr float kTwoPi = 6.28318530717958647692f;
     for (const float RScale : {Radius - 1.2f, Radius}) {
-        Vec3 RingPts[kSegments]{};
-        for (int I = 0; I < kSegments; ++I) {
-            const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(kSegments);
+        Vec3 RingPts[kMaxSegments]{};
+        for (int I = 0; I < Segments; ++I) {
+            const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
             const float Ca = std::cos(AngleRad) * RScale;
             const float Sa = std::sin(AngleRad) * RScale;
             const Vec3 Raw{Hit.EndPos.X + U.X * Ca + V.X * Sa, Hit.EndPos.Y + U.Y * Ca + V.Y * Sa,
                            Hit.EndPos.Z + U.Z * Ca + V.Z * Sa};
             RingPts[I] = ProjectOntoSurface(Raw, RScale);
         }
-        for (int I = 0; I < kSegments; ++I) {
-            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % kSegments], R, G, B, kLineDur, false);
+        for (int I = 0; I < Segments; ++I) {
+            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % Segments], R, G, B, kLineDur, false);
         }
     }
 
@@ -201,7 +222,7 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
         Optimizer::ParallelSearchConfig BgCfg{};
         BgCfg.Tolerance = Config.Tolerance;
         BgCfg.BudgetPerSpot = (std::max)(100, Config.Budget);
-        BgCfg.SpotRadius = 96.0f;
+        BgCfg.SpotRadius = Config.SpotRadius;
         BgCfg.YawMarginDeg = Config.YawMarginDeg;
         BgCfg.MaxCandidates = 5;
         BgCfg.StaticOnly = Config.StaticOnly;
@@ -221,7 +242,27 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
     m_Bridge.PrintHudChatOnly(" \x01[Smokes] Simulating world (\x04!stop\x01 to cancel).");
 }
 
-void TrialController::ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> OnPicked) noexcept {
+void TrialController::OnPickScroll(int WheelNotches) noexcept {
+    if (WheelNotches == 0 || !m_IsPicking.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (m_ActivePickKind.load(std::memory_order_acquire) == 0) {
+        // Red destination ring: clamped to CS2 smoke cloud radius (144u).
+        const float Cur = m_PickTargetRadius.load(std::memory_order_acquire);
+        const float Next =
+            std::clamp(Cur + static_cast<float>(WheelNotches) * 12.0f, 16.0f, 144.0f);
+        m_PickTargetRadius.store(Next, std::memory_order_release);
+    } else {
+        // Blue throw-zone ring: 24u..320u.
+        const float Cur = m_PickOriginRadius.load(std::memory_order_acquire);
+        const float Next =
+            std::clamp(Cur + static_cast<float>(WheelNotches) * 24.0f, 24.0f, 320.0f);
+        m_PickOriginRadius.store(Next, std::memory_order_release);
+    }
+}
+
+void TrialController::ToggleTargetPick(PickKind Kind,
+                                       std::function<void(Vec3, float)> OnPicked) noexcept {
     std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::PickingTarget && m_PickKind == Kind) {
         m_State = TrialState::Idle;
@@ -232,8 +273,9 @@ void TrialController::ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> 
         return;
     }
     m_State = TrialState::PickingTarget;
-    m_IsPicking.store(true, std::memory_order_release);
     m_PickKind = Kind;
+    m_ActivePickKind.store((Kind == PickKind::Target) ? 0 : 1, std::memory_order_release);
+    m_IsPicking.store(true, std::memory_order_release);
     m_IsDemo = false;
     m_CurrentSpec.reset();
     m_OnTargetPicked = std::move(OnPicked);
@@ -242,12 +284,12 @@ void TrialController::ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> 
     m_Bridge.ExecuteCommand("sv_cheats 1");
     if (Kind == PickKind::Target) {
         m_Bridge.PrintHudChatOnly(" \x01[Smokes] \x02"
-                                  "Destination\x01 picker: \x04LMB\x01 to set, \x09RMB\x01 or \x09"
-                                  "F2\x01 to cancel.");
+                                  "Destination\x01 picker: \x04LMB\x01=set, \x04Scroll\x01=size "
+                                  "(max 144u), \x09RMB/F2\x01=cancel.");
     } else {
         m_Bridge.PrintHudChatOnly(
-            " \x01[Smokes] \x0BThrow Pos\x01 picker: \x04LMB\x01 to set, \x09RMB\x01 or \x09"
-            "F3\x01 to cancel.");
+            " \x01[Smokes] \x0BThrow Zone\x01 picker: \x04LMB\x01=set, \x04Scroll\x01=size, "
+            "\x09RMB/F3\x01=cancel.");
     }
 }
 
@@ -538,17 +580,21 @@ void TrialController::FinishSimSearch() noexcept {
 }
 
 void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept {
-    std::function<void(Vec3)> PickedCb;
+    std::function<void(Vec3, float)> PickedCb;
     std::optional<Vec3> PickedPos;
+    float PickedRadius = 25.0f;
     {
         std::scoped_lock Lock(m_Mutex);
         if (m_State == TrialState::PickingTarget) {
+            const float CurRadius = (m_PickKind == PickKind::Target)
+                                        ? m_PickTargetRadius.load(std::memory_order_acquire)
+                                        : m_PickOriginRadius.load(std::memory_order_acquire);
             const auto Hit = m_Bridge.RaycastFromView(OutAngle);
             if (Hit.has_value()) {
                 if (m_PickKind == PickKind::Target) {
-                    DrawConformingRing(m_Bridge, *Hit, 18.0f, 255, 48, 0);
+                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 255, 48, 0);
                 } else {
-                    DrawConformingRing(m_Bridge, *Hit, 18.0f, 40, 150, 255);
+                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 40, 150, 255);
                 }
             }
 
@@ -556,6 +602,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             const bool RmbDown = (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
             if (LmbDown && !m_PickLmbWasDown && Hit.has_value()) {
                 PickedPos = Hit->EndPos;
+                PickedRadius = CurRadius;
                 PickedCb = std::move(m_OnTargetPicked);
                 m_State = TrialState::Idle;
                 m_IsPicking.store(false, std::memory_order_release);
@@ -584,7 +631,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         }
     }
     if (PickedCb && PickedPos.has_value()) {
-        PickedCb(*PickedPos);
+        PickedCb(*PickedPos, PickedRadius);
         return;
     }
 

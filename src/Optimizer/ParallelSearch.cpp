@@ -11,56 +11,53 @@ namespace Smokes::Optimizer {
 
 std::vector<Vec3> SampleWalkableOrigins(Vec3 Center, const IWorldTracer& Tracer, float Radius) {
     std::vector<Vec3> Spots;
-    Spots.reserve(10);
+    const std::size_t MaxSpots = (Radius > 140.0f) ? 17u : 9u;
+    Spots.reserve(MaxSpots);
     Spots.push_back(Center);
 
     if (Radius <= 1.0f) {
         return Spots;
     }
 
-    constexpr float kDiag = 0.70710678f;
-    const float R1 = Radius * 0.55f;
-    const float R2 = Radius;
-    const Vec3 Offsets[12] = {
-        {R1, 0.0f, 0.0f},
-        {-R1, 0.0f, 0.0f},
-        {0.0f, R1, 0.0f},
-        {0.0f, -R1, 0.0f},
-        {R1 * kDiag, R1 * kDiag, 0.0f},
-        {-R1 * kDiag, R1 * kDiag, 0.0f},
-        {R1 * kDiag, -R1 * kDiag, 0.0f},
-        {-R1 * kDiag, -R1 * kDiag, 0.0f},
-        {R2, 0.0f, 0.0f},
-        {-R2, 0.0f, 0.0f},
-        {0.0f, R2, 0.0f},
-        {0.0f, -R2, 0.0f},
-    };
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    const float Rings[3] = {Radius * 0.38f, Radius * 0.70f, Radius};
+    const int Counts[3] = {4, 8, 8};
 
-    const Vec3 CenterChest{Center.X, Center.Y, Center.Z + 36.0f};
-    for (const auto& Off : Offsets) {
-        if (Spots.size() >= 9) {
-            break;
+    const Vec3 CenterChest{Center.X, Center.Y, Center.Z + 48.0f};
+    for (int RingIdx = 0; RingIdx < 3 && Spots.size() < MaxSpots; ++RingIdx) {
+        if (Radius <= 140.0f && RingIdx == 0) {
+            continue; // 2 rings are plenty for smaller zones.
         }
-        const Vec3 CandChest{Center.X + Off.X, Center.Y + Off.Y, Center.Z + 36.0f};
-        // 1. Horizontal path must not be blocked by a wall.
-        if (const auto WallHit = Tracer.TraceHull(CenterChest, CandChest, 0.0f);
-            WallHit.Fraction < 0.99f) {
-            continue;
+        const float R = Rings[RingIdx];
+        const int Count = Counts[RingIdx];
+        const float Phase = (RingIdx == 1) ? (kTwoPi / 16.0f) : 0.0f;
+        for (int I = 0; I < Count && Spots.size() < MaxSpots; ++I) {
+            const float AngleRad =
+                Phase + (kTwoPi * static_cast<float>(I)) / static_cast<float>(Count);
+            const float Ox = std::cos(AngleRad) * R;
+            const float Oy = std::sin(AngleRad) * R;
+
+            const Vec3 CandChest{Center.X + Ox, Center.Y + Oy, Center.Z + 48.0f};
+            // 1. Horizontal path must not be blocked by a wall.
+            if (const auto WallHit = Tracer.TraceHull(CenterChest, CandChest, 0.0f);
+                WallHit.Fraction < 0.99f) {
+                continue;
+            }
+            // 2. Must have walkable floor underneath.
+            const Vec3 FloorProbeEnd{CandChest.X, CandChest.Y, Center.Z - 72.0f};
+            const auto FloorHit = Tracer.TraceHull(CandChest, FloorProbeEnd, 0.0f);
+            if (FloorHit.Fraction >= 1.0f || FloorHit.Normal.Z <= 0.7f) {
+                continue;
+            }
+            // 3. Must have standing head clearance (72u).
+            const Vec3 HeadStart{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 8.0f};
+            const Vec3 HeadEnd{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 72.0f};
+            if (const auto HeadHit = Tracer.TraceHull(HeadStart, HeadEnd, 0.0f);
+                HeadHit.Fraction < 0.99f) {
+                continue;
+            }
+            Spots.push_back(Vec3{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 1.0f});
         }
-        // 2. Must have walkable floor underneath.
-        const Vec3 FloorProbeEnd{CandChest.X, CandChest.Y, Center.Z - 48.0f};
-        const auto FloorHit = Tracer.TraceHull(CandChest, FloorProbeEnd, 0.0f);
-        if (FloorHit.Fraction >= 1.0f || FloorHit.Normal.Z <= 0.7f) {
-            continue;
-        }
-        // 3. Must have standing head clearance (72u).
-        const Vec3 HeadStart{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 8.0f};
-        const Vec3 HeadEnd{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 72.0f};
-        if (const auto HeadHit = Tracer.TraceHull(HeadStart, HeadEnd, 0.0f);
-            HeadHit.Fraction < 0.99f) {
-            continue;
-        }
-        Spots.push_back(Vec3{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 1.0f});
     }
 
     return Spots;

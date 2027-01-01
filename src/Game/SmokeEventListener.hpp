@@ -108,21 +108,25 @@ public:
             break;
         }
         case Commands::CommandKind::Pick: {
-            m_Controller->ToggleTargetPick(PickKind::Target, [this](Vec3 Pos) {
+            m_Controller->ToggleTargetPick(PickKind::Target, [this](Vec3 Pos, float Radius) {
                 m_Target = Pos;
+                m_TargetRadius = Radius;
                 char Buf[128];
-                std::snprintf(Buf, sizeof(Buf), "[Smokes] Destination set to (%.1f, %.1f, %.1f).",
-                              Pos.X, Pos.Y, Pos.Z);
+                std::snprintf(Buf, sizeof(Buf),
+                              "[Smokes] Destination set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
+                              Pos.Y, Pos.Z, static_cast<double>(Radius));
                 m_Bridge->PrintChat(Buf);
             });
             break;
         }
         case Commands::CommandKind::PickOrigin: {
-            m_Controller->ToggleTargetPick(PickKind::Origin, [this](Vec3 Pos) {
+            m_Controller->ToggleTargetPick(PickKind::Origin, [this](Vec3 Pos, float Radius) {
                 m_OriginOverride = Pos;
+                m_OriginRadius = Radius;
                 char Buf[128];
-                std::snprintf(Buf, sizeof(Buf), "[Smokes] Throw pos set to (%.1f, %.1f, %.1f).",
-                              Pos.X, Pos.Y, Pos.Z);
+                std::snprintf(Buf, sizeof(Buf),
+                              "[Smokes] Throw zone set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
+                              Pos.Y, Pos.Z, static_cast<double>(Radius));
                 m_Bridge->PrintChat(Buf);
             });
             break;
@@ -140,7 +144,8 @@ public:
                 break;
             }
             Optimizer::OptimizerConfig Cfg{};
-            Cfg.Tolerance = Parsed.Tolerance;
+            Cfg.Tolerance = static_cast<double>(m_TargetRadius);
+            Cfg.SpotRadius = m_OriginRadius;
             Cfg.Budget =
                 (Parsed.Depth <= 10) ? (Parsed.Depth * 150) : (std::min)(Parsed.Depth, 2000);
             if (Parsed.Depth >= 3) {
@@ -193,6 +198,8 @@ private:
     bool m_Registered = false;
     std::optional<Vec3> m_Target{};
     std::optional<Vec3> m_OriginOverride{};
+    float m_TargetRadius = 25.0f;
+    float m_OriginRadius = 96.0f;
 };
 
 } // namespace Smokes::Game

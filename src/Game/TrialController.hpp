@@ -77,7 +77,8 @@ public:
 
     void StartSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
     void StartSimSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
-    void ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> OnPicked) noexcept;
+    void ToggleTargetPick(PickKind Kind, std::function<void(Vec3, float)> OnPicked) noexcept;
+    void OnPickScroll(int WheelNotches) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
     void Stop() noexcept;
 
@@ -136,7 +137,10 @@ private:
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
     PickKind m_PickKind = PickKind::Target;
-    std::function<void(Vec3)> m_OnTargetPicked;
+    std::atomic<int> m_ActivePickKind{0}; // 0=Target, 1=Origin
+    std::atomic<float> m_PickTargetRadius{25.0f};
+    std::atomic<float> m_PickOriginRadius{96.0f};
+    std::function<void(Vec3, float)> m_OnTargetPicked;
     std::atomic<bool> m_IsPicking{false};
     std::atomic<std::int64_t> m_PickSwallowUntilNs{0};
     bool m_PickLmbWasDown = false;
