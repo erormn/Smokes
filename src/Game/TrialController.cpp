@@ -29,6 +29,8 @@ void TrialController::StartSearch(
     m_Bridge.ExecuteCommand("sv_cheats 1");
     m_Bridge.ExecuteCommand("sv_infinite_ammo 1");
     m_Bridge.ExecuteCommand("mp_ignore_round_win_conditions 1");
+    m_Bridge.ExecuteCommand("give weapon_smokegrenade");
+    m_Bridge.ExecuteCommand("slot8");
     m_Bridge.PrintChat("[Smokes] Search started...");
 
     BeginNextTrial();
@@ -52,7 +54,10 @@ void TrialController::Stop() noexcept {
     m_CurrentSpec.reset();
     m_StateTicks = 0;
     m_FlightElapsed = 0.0f;
-    m_Bridge.ExecuteCommand("-attack; -attack2; -jump; -forward");
+    m_Bridge.ExecuteCommand("-attack");
+    m_Bridge.ExecuteCommand("-attack2");
+    m_Bridge.ExecuteCommand("-jump");
+    m_Bridge.ExecuteCommand("-forward");
     m_Bridge.SetTimescale(kNormalTimescale);
 }
 
@@ -124,7 +129,7 @@ void TrialController::OnTick(
             std::snprintf(
                 Cmd,
                 sizeof(Cmd),
-                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; give weapon_smokegrenade; slot8",
+                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
                 Spec.Origin.X,
                 Spec.Origin.Y,
                 Spec.Origin.Z,
@@ -149,11 +154,10 @@ void TrialController::OnTick(
         OutButtons.Attack = UseLmb;
         OutButtons.Attack2 = UseRmb;
         if (m_StateTicks == 0) {
-            if (UseLmb && UseRmb) {
-                m_Bridge.ExecuteCommand("+attack; +attack2");
-            } else if (UseLmb) {
+            if (UseLmb) {
                 m_Bridge.ExecuteCommand("+attack");
-            } else {
+            }
+            if (UseRmb) {
                 m_Bridge.ExecuteCommand("+attack2");
             }
         }
@@ -189,15 +193,25 @@ void TrialController::OnTick(
         OutButtons.Jump = NeedsJump && (m_StateTicks == 0);
         OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
         if (m_StateTicks == 0) {
-            if (NeedsJump && NeedsForward) {
-                m_Bridge.ExecuteCommand("+forward; +jump; -attack; -attack2");
-            } else if (NeedsJump) {
-                m_Bridge.ExecuteCommand("+jump; -attack; -attack2");
-            } else {
-                m_Bridge.ExecuteCommand("-attack; -attack2");
+            if (NeedsForward) {
+                m_Bridge.ExecuteCommand("+forward");
+            }
+            if (NeedsJump) {
+                m_Bridge.ExecuteCommand("+jump");
+            }
+            if (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb) {
+                m_Bridge.ExecuteCommand("-attack");
+            }
+            if (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb) {
+                m_Bridge.ExecuteCommand("-attack2");
             }
         } else {
-            m_Bridge.ExecuteCommand("-jump; -forward");
+            if (NeedsJump) {
+                m_Bridge.ExecuteCommand("-jump");
+            }
+            if (NeedsForward) {
+                m_Bridge.ExecuteCommand("-forward");
+            }
         }
         ++m_StateTicks;
         if (m_StateTicks >= kThrowReleaseTicks) {
