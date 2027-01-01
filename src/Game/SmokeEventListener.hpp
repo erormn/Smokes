@@ -32,19 +32,28 @@ public:
         : m_Controller(Controller), m_Bridge(Bridge) {}
 
     [[nodiscard]] bool Register(void* GameEventManager) noexcept {
-        if (GameEventManager == nullptr) {
-            return false;
-        }
-        m_EventManager = GameEventManager;
         using AddListenerFn =
             std::int64_t(__fastcall*)(void*, IGameEventListener2*, const char*, unsigned char);
         void* AddFn = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerAddListener);
-        if (AddFn == nullptr) {
+        if (m_Bridge != nullptr) {
+            char Buf[160];
+            std::snprintf(
+                Buf, sizeof(Buf), "[Smokes] EventMgr=%p AddFn=%p", GameEventManager, AddFn);
+            m_Bridge->PrintChat(Buf);
+        }
+        if (GameEventManager == nullptr || AddFn == nullptr) {
             return false;
         }
+        m_EventManager = GameEventManager;
         auto* AddListener = reinterpret_cast<AddListenerFn>(AddFn);
         const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", 0) != 0;
         const bool OkChat = AddListener(m_EventManager, this, "player_chat", 0) != 0;
+        if (m_Bridge != nullptr) {
+            char Buf[128];
+            std::snprintf(
+                Buf, sizeof(Buf), "[Smokes] AddListener: smoke=%d chat=%d", OkSmoke ? 1 : 0, OkChat ? 1 : 0);
+            m_Bridge->PrintChat(Buf);
+        }
         m_Registered = OkSmoke || OkChat;
         return m_Registered;
     }

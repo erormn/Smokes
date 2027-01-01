@@ -33,8 +33,19 @@ bool Cs2GameBridge::Initialize() noexcept {
     m_EngineClient = ResolveInterface(L"engine2.dll", "Source2EngineToClient001");
     m_ClientBase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"client.dll"));
     if (m_ClientBase != 0) {
-        m_GameEventManager =
-            *reinterpret_cast<void**>(m_ClientBase + PatternTable::kGameEventManagerRva);
+        if (void* Hit = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerPtr);
+            Hit != nullptr) {
+            // 48 39 05 <disp32> -> RIP-relative address at Hit + 7 + disp32
+            const auto Disp = *reinterpret_cast<const std::int32_t*>(
+                static_cast<const std::byte*>(Hit) + 3);
+            const auto* GlobalPtr =
+                reinterpret_cast<void* const*>(static_cast<const std::byte*>(Hit) + 7 + Disp);
+            m_GameEventManager = *GlobalPtr;
+        }
+        if (m_GameEventManager == nullptr) {
+            m_GameEventManager =
+                *reinterpret_cast<void**>(m_ClientBase + PatternTable::kGameEventManagerRva);
+        }
     }
     m_ExecuteClientCmdFn = FindModulePattern(L"engine2.dll", PatternTable::kExecuteClientCmd);
     if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
