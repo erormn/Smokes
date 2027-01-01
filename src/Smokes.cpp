@@ -143,7 +143,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();
-        Bridge.PrintConsoleOnly("[Smokes] Unloaded cleanly.");
+        Bridge.PrintChat("[Smokes] Unloaded cleanly.");
         Bridge.Shutdown();
     }
 

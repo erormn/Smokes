@@ -46,7 +46,6 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
         Cmd, sizeof(Cmd), "sv_cheats 1; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
         Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z, Spec.ViewAngle.Pitch, Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
-    m_Bridge.PrintChat("[Smokes] Teleported & aimed at best lineup (throw manually to test).");
 }
 
 void TrialController::Stop() noexcept {
