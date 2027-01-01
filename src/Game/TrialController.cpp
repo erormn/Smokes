@@ -123,7 +123,7 @@ void TrialController::OnTick(
             std::snprintf(
                 Cmd,
                 sizeof(Cmd),
-                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; noclip 0; give weapon_smokegrenade; use weapon_smokegrenade",
+                "setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; give weapon_smokegrenade; slot8",
                 Spec.Origin.X,
                 Spec.Origin.Y,
                 Spec.Origin.Z,
