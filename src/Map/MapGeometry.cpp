@@ -58,24 +58,151 @@ struct Aabb {
     return {V.X * Inv, V.Y * Inv, V.Z * Inv};
 }
 
-[[nodiscard]] bool IntersectAabb(const BvhNode& Node, Vec3 Origin, Vec3 InvDir,
-                                 float TMax) noexcept {
-    const float Tx1 = (Node.BoundsMin[0] - Origin.X) * InvDir.X;
-    const float Tx2 = (Node.BoundsMax[0] - Origin.X) * InvDir.X;
+[[nodiscard]] bool IntersectAabb(const BvhNode& Node, Vec3 Origin, Vec3 InvDir, float TMax,
+                                 float Pad = 0.0f) noexcept {
+    const float Tx1 = (Node.BoundsMin[0] - Pad - Origin.X) * InvDir.X;
+    const float Tx2 = (Node.BoundsMax[0] + Pad - Origin.X) * InvDir.X;
     float TMin = std::min(Tx1, Tx2);
     float TFar = std::max(Tx1, Tx2);
 
-    const float Ty1 = (Node.BoundsMin[1] - Origin.Y) * InvDir.Y;
-    const float Ty2 = (Node.BoundsMax[1] - Origin.Y) * InvDir.Y;
+    const float Ty1 = (Node.BoundsMin[1] - Pad - Origin.Y) * InvDir.Y;
+    const float Ty2 = (Node.BoundsMax[1] + Pad - Origin.Y) * InvDir.Y;
     TMin = std::max(TMin, std::min(Ty1, Ty2));
     TFar = std::min(TFar, std::max(Ty1, Ty2));
 
-    const float Tz1 = (Node.BoundsMin[2] - Origin.Z) * InvDir.Z;
-    const float Tz2 = (Node.BoundsMax[2] - Origin.Z) * InvDir.Z;
+    const float Tz1 = (Node.BoundsMin[2] - Pad - Origin.Z) * InvDir.Z;
+    const float Tz2 = (Node.BoundsMax[2] + Pad - Origin.Z) * InvDir.Z;
     TMin = std::max(TMin, std::min(Tz1, Tz2));
     TFar = std::min(TFar, std::max(Tz1, Tz2));
 
     return TFar >= std::max(0.0f, TMin) && TMin <= TMax;
+}
+
+[[nodiscard]] bool PointInTriangle(Vec3 P, Vec3 V0, Vec3 V1, Vec3 V2, Vec3 N) noexcept {
+    const Vec3 C0 = Cross(Sub(V1, V0), Sub(P, V0));
+    if (Dot(N, C0) < -1e-4f) {
+        return false;
+    }
+    const Vec3 C1 = Cross(Sub(V2, V1), Sub(P, V1));
+    if (Dot(N, C1) < -1e-4f) {
+        return false;
+    }
+    const Vec3 C2 = Cross(Sub(V0, V2), Sub(P, V2));
+    return Dot(N, C2) >= -1e-4f;
+}
+
+[[nodiscard]] bool SweepSphereTriangle(Vec3 Origin, Vec3 Dir, float Radius, Vec3 V0, Vec3 V1,
+                                       Vec3 V2, float BestT, float& OutT,
+                                       Vec3& OutNormal) noexcept {
+    const Vec3 E1 = Sub(V1, V0);
+    const Vec3 E2 = Sub(V2, V0);
+    const Vec3 RawN = Cross(E1, E2);
+    const float NLenSq = Dot(RawN, RawN);
+    if (NLenSq <= 1e-12f) {
+        return false;
+    }
+    const float InvNLen = 1.0f / std::sqrt(NLenSq);
+    Vec3 N = Scale(RawN, InvNLen);
+
+    float SignedDist0 = Dot(Sub(Origin, V0), N);
+    if (SignedDist0 < 0.0f) {
+        N = {-N.X, -N.Y, -N.Z};
+        SignedDist0 = -SignedDist0;
+    }
+    const float NdotD = Dot(Dir, N);
+
+    // Quick plane-slab rejection: if starting above R and moving away/parallel, cannot hit.
+    if (SignedDist0 > Radius) {
+        if (NdotD >= -1e-7f) {
+            return false;
+        }
+        const float T0 = (Radius - SignedDist0) / NdotD;
+        if (T0 > BestT) {
+            return false;
+        }
+        const Vec3 Contact = Sub(Add(Origin, Scale(Dir, T0)), Scale(N, Radius));
+        if (PointInTriangle(Contact, V0, V1, V2, N)) {
+            OutT = T0;
+            OutNormal = N;
+            return true;
+        }
+    }
+
+    // Sphere misses triangle interior on plane contact (or starts within R of plane):
+    // test swept sphere against the 3 vertices and 3 edges.
+    float LocalBestT = BestT;
+    Vec3 LocalBestN = N;
+    bool Hit = false;
+
+    const float DirLenSq = Dot(Dir, Dir);
+    const float RadiusSq = Radius * Radius;
+    if (DirLenSq <= 1e-12f) {
+        return false;
+    }
+
+    const Vec3 Verts[3] = {V0, V1, V2};
+    for (int I = 0; I < 3; ++I) {
+        const Vec3 Oc = Sub(Origin, Verts[I]);
+        const float B = Dot(Dir, Oc);
+        if (B >= 0.0f) {
+            continue;
+        }
+        const float C = Dot(Oc, Oc) - RadiusSq;
+        const float Disc = B * B - DirLenSq * C;
+        if (Disc < 0.0f) {
+            continue;
+        }
+        const float T = (-B - std::sqrt(Disc)) / DirLenSq;
+        if (T >= 0.0f && T < LocalBestT) {
+            const Vec3 HitCenter = Add(Origin, Scale(Dir, T));
+            LocalBestT = T;
+            LocalBestN = Normalize(Sub(HitCenter, Verts[I]));
+            Hit = true;
+        }
+    }
+
+    for (int I = 0; I < 3; ++I) {
+        const Vec3 A = Verts[I];
+        const Vec3 Bpt = Verts[(I + 1) % 3];
+        const Vec3 Edge = Sub(Bpt, A);
+        const float EdgeLenSq = Dot(Edge, Edge);
+        if (EdgeLenSq <= 1e-12f) {
+            continue;
+        }
+        const float InvEdgeLenSq = 1.0f / EdgeLenSq;
+        const Vec3 DirPerp = Sub(Dir, Scale(Edge, Dot(Dir, Edge) * InvEdgeLenSq));
+        const Vec3 Oc = Sub(Origin, A);
+        const Vec3 OcPerp = Sub(Oc, Scale(Edge, Dot(Oc, Edge) * InvEdgeLenSq));
+
+        const float QA = Dot(DirPerp, DirPerp);
+        const float QB = Dot(DirPerp, OcPerp);
+        if (QA <= 1e-12f || QB >= 0.0f) {
+            continue;
+        }
+        const float QC = Dot(OcPerp, OcPerp) - RadiusSq;
+        const float Disc = QB * QB - QA * QC;
+        if (Disc < 0.0f) {
+            continue;
+        }
+        const float T = (-QB - std::sqrt(Disc)) / QA;
+        if (T >= 0.0f && T < LocalBestT) {
+            const Vec3 HitCenter = Add(Origin, Scale(Dir, T));
+            const float S = Dot(Sub(HitCenter, A), Edge) * InvEdgeLenSq;
+            if (S > 0.0f && S < 1.0f) {
+                const Vec3 Closest = Add(A, Scale(Edge, S));
+                LocalBestT = T;
+                LocalBestN = Normalize(Sub(HitCenter, Closest));
+                Hit = true;
+            }
+        }
+    }
+
+    if (Hit) {
+        OutT = LocalBestT;
+        OutNormal = LocalBestN;
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] bool IntersectTriangle(Vec3 Origin, Vec3 Dir, Vec3 V0, Vec3 V1, Vec3 V2, float BestT,
@@ -293,8 +420,7 @@ bool MapGeometry::SaveToFile(const std::filesystem::path& Path) const {
     return static_cast<bool>(Out);
 }
 
-Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
-                                           float /*HalfExtent*/) const noexcept {
+Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End, float HalfExtent) const noexcept {
     Optimizer::TraceHit Result{};
     Result.EndPos = End;
     Result.Normal = {0.0f, 0.0f, 1.0f};
@@ -309,6 +435,8 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
     const float SafeInvY = (std::fabs(Dir.Y) > 1e-12f) ? (1.0f / Dir.Y) : 1e30f;
     const float SafeInvZ = (std::fabs(Dir.Z) > 1e-12f) ? (1.0f / Dir.Z) : 1e30f;
     const Vec3 InvDir{SafeInvX, SafeInvY, SafeInvZ};
+    const bool UseSphere = (HalfExtent > 0.01f);
+    const float Pad = UseSphere ? HalfExtent : 0.0f;
 
     float BestT = 1.0f;
     Vec3 BestNorm = {0.0f, 0.0f, 1.0f};
@@ -322,7 +450,7 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
         const uint32_t NodeIdx = Stack[--StackTop];
         const BvhNode& Node = m_Nodes[NodeIdx];
 
-        if (!IntersectAabb(Node, Start, InvDir, BestT)) {
+        if (!IntersectAabb(Node, Start, InvDir, BestT, Pad)) {
             continue;
         }
 
@@ -335,7 +463,10 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
 
                 float T = 0.0f;
                 Vec3 N{};
-                if (IntersectTriangle(Start, Dir, V0, V1, V2, BestT, T, N)) {
+                const bool Hit =
+                    UseSphere ? SweepSphereTriangle(Start, Dir, HalfExtent, V0, V1, V2, BestT, T, N)
+                              : IntersectTriangle(Start, Dir, V0, V1, V2, BestT, T, N);
+                if (Hit) {
                     BestT = T;
                     BestNorm = N;
                     HitAny = true;

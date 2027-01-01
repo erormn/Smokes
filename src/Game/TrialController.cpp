@@ -399,7 +399,37 @@ void TrialController::StepSimSearch() noexcept {
                 if (const auto Landing = Optimizer::SimulateSmoke(CandSpec, *Tracer, &FlightSec);
                     Landing.has_value()) {
                     const double Loss = ComputeLoss(*Landing, m_Target);
-                    if (m_SimRefined.TimedOut || Loss < m_SimRefined.Loss) {
+                    const bool CandInTol = (Loss <= m_SimConfig.Tolerance);
+                    const bool BestInTol =
+                        (!m_SimRefined.TimedOut && m_SimRefined.Loss <= m_SimConfig.Tolerance);
+                    auto MoveRank = [](MoveMode M) noexcept {
+                        switch (M) {
+                        case MoveMode::Stand:
+                            return 0;
+                        case MoveMode::Jump:
+                            return 1;
+                        case MoveMode::WJump:
+                            return 2;
+                        case MoveMode::Run:
+                            return 3;
+                        case MoveMode::RunJump:
+                            return 4;
+                        }
+                        return 5;
+                    };
+                    bool Better = m_SimRefined.TimedOut;
+                    if (!Better) {
+                        if (CandInTol != BestInTol) {
+                            Better = CandInTol;
+                        } else if (CandInTol) {
+                            const int CR = MoveRank(CandSpec.Mode.Move);
+                            const int BR = MoveRank(m_SimRefined.Spec.Mode.Move);
+                            Better = (CR < BR) || (CR == BR && Loss < m_SimRefined.Loss);
+                        } else {
+                            Better = (Loss < m_SimRefined.Loss);
+                        }
+                    }
+                    if (Better) {
                         m_SimRefined = TrialResult{CandSpec, Landing, Loss, false, FlightSec};
                     }
                 }

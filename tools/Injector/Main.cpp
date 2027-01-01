@@ -107,7 +107,38 @@ int wmain(int Argc, wchar_t* Argv[]) {
         return 1;
     }
 
-    const std::wstring PathW = DllPath.wstring();
+    // Shadow-copy the DLL to %TEMP% so cs2.exe never locks the build output SmokeFish.dll.
+    std::error_code FsEc;
+    const std::filesystem::path TempDir = std::filesystem::temp_directory_path(FsEc);
+    if (FsEc || TempDir.empty()) {
+        ::CloseHandle(Proc);
+        return 1;
+    }
+    for (const auto& Entry : std::filesystem::directory_iterator(TempDir, FsEc)) {
+        const auto Name = Entry.path().filename().wstring();
+        if (Name.rfind(L"SmokeFish_", 0) == 0 && Entry.path().extension() == L".dll") {
+            std::filesystem::remove(Entry.path(), FsEc);
+        }
+    }
+    const std::filesystem::path ShadowPath =
+        TempDir / (L"SmokeFish_" + std::to_wstring(::GetTickCount64()) + L".dll");
+    std::filesystem::copy_file(DllPath, ShadowPath,
+                               std::filesystem::copy_options::overwrite_existing, FsEc);
+    if (FsEc) {
+        std::fprintf(stderr, "[SmokeFishInjector] Failed to shadow-copy DLL: %s\n",
+                     FsEc.message().c_str());
+        ::CloseHandle(Proc);
+        return 1;
+    }
+    if (std::FILE* Meta = nullptr;
+        ::fopen_s(&Meta, (TempDir / "smokefish_origin.txt").string().c_str(), "wb") == 0 &&
+        Meta != nullptr) {
+        const std::string OriginDir = DllPath.parent_path().string();
+        (void)std::fwrite(OriginDir.data(), 1, OriginDir.size(), Meta);
+        std::fclose(Meta);
+    }
+
+    const std::wstring PathW = ShadowPath.wstring();
     const std::size_t AllocSize = (PathW.size() + 1) * sizeof(wchar_t);
     void* RemoteMem =
         ::VirtualAllocEx(Proc, nullptr, AllocSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);

@@ -1,4 +1,5 @@
 #include "Core/SafetyGate.hpp"
+#include "Game/Interfaces.hpp"
 #include "Game/Offsets.hpp"
 
 #include <array>
@@ -41,4 +42,20 @@ TEST_CASE("ParseSteamInfValue extracts ClientVersion and handles missing keys", 
     REQUIRE(ClientVer.has_value());
     REQUIRE(*ClientVer == "2000955");
     REQUIRE_FALSE(Smokes::Core::ParseSteamInfValue(Sample, "MissingKey").has_value());
+}
+
+TEST_CASE("BuildSource2Ray matches CS2 Ray_t binary layout for line and hull", "[Game]") {
+    const auto LineRay = BuildSource2Ray(0.0f);
+    REQUIRE(LineRay.Type == 0);
+    REQUIRE(LineRay.Mins.X == 0.0f);
+    REQUIRE(LineRay.Maxs.X == 0.0f);
+
+    const auto HullRay = BuildSource2Ray(2.0f);
+    REQUIRE(HullRay.Type == 2);
+    REQUIRE(HullRay.Mins.X == -2.0f);
+    REQUIRE(HullRay.Mins.Y == -2.0f);
+    REQUIRE(HullRay.Mins.Z == -2.0f);
+    REQUIRE(HullRay.Maxs.X == 2.0f);
+    REQUIRE(HullRay.Maxs.Y == 2.0f);
+    REQUIRE(HullRay.Maxs.Z == 2.0f);
 }

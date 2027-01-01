@@ -70,8 +70,9 @@ target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
 
 add_library(SmokeFish SHARED
     src/Smokes.cpp
+    src/Game/Dx11LogoOverlay.cpp
 )
-target_link_libraries(SmokeFish PRIVATE SmokesCore)
+target_link_libraries(SmokeFish PRIVATE SmokesCore d3d11 dxgi d3dcompiler)
 
 add_executable(SmokeFishInjector
     tools/Injector/Main.cpp
@@ -108,6 +109,7 @@ if(SMOKES_BUILD_TESTS)
         tests/ChatRouterTests.cpp
         tests/CoreAndScannerTests.cpp
         tests/TrialControllerTests.cpp
+        tests/SolverBenchmarkTests.cpp
     )
     target_link_libraries(SmokeFishTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)

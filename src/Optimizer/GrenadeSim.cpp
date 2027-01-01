@@ -68,16 +68,34 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
         PlayerVel.Y = ForwardXY.Y * 245.0f * Ramp;
     }
 
-    // Approximate player displacement during run-up before release.
-    Vec3 Pos{
-        Spec.Origin.X + Forward.X * 16.0f,
-        Spec.Origin.Y + Forward.Y * 16.0f,
-        Spec.Origin.Z + kEyeHeight + Forward.Z * 16.0f,
-    };
+    // Approximate player displacement during run-up before release (wall-checked).
+    Vec3 ThrowOrigin = Spec.Origin;
     if (Spec.Mode.Move == MoveMode::Run || Spec.Mode.Move == MoveMode::RunJump) {
         const float RunTime = static_cast<float>(Spec.RunTicks) * kTickDt;
-        Pos.X += PlayerVel.X * RunTime * 0.7f;
-        Pos.Y += PlayerVel.Y * RunTime * 0.7f;
+        const Vec3 Delta{PlayerVel.X * RunTime * 0.7f, PlayerVel.Y * RunTime * 0.7f, 0.0f};
+        const Vec3 ChestStart{Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 36.0f};
+        const Vec3 ChestEnd{ChestStart.X + Delta.X, ChestStart.Y + Delta.Y, ChestStart.Z};
+        const TraceHit RunWall = Tracer.TraceHull(ChestStart, ChestEnd, 0.0f);
+        if (RunWall.Fraction < 0.95f) {
+            // Player would slam into a wall during the run-up; reject phantom throw.
+            return std::nullopt;
+        }
+        ThrowOrigin.X += Delta.X;
+        ThrowOrigin.Y += Delta.Y;
+    }
+
+    const Vec3 EyePos{ThrowOrigin.X, ThrowOrigin.Y, ThrowOrigin.Z + kEyeHeight};
+    const Vec3 SpawnTarget{
+        EyePos.X + Forward.X * 16.0f,
+        EyePos.Y + Forward.Y * 16.0f,
+        EyePos.Z + Forward.Z * 16.0f,
+    };
+    const TraceHit SpawnTrace = Tracer.TraceHull(EyePos, SpawnTarget, kHullHalfExtent);
+    Vec3 Pos = SpawnTrace.EndPos;
+    if (SpawnTrace.Fraction < 1.0f) {
+        Pos.X += SpawnTrace.Normal.X * 0.2f;
+        Pos.Y += SpawnTrace.Normal.Y * 0.2f;
+        Pos.Z += SpawnTrace.Normal.Z * 0.2f;
     }
 
     Vec3 Vel{
@@ -132,13 +150,12 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
     float StepYaw = 2.0f;
     int Evals = 0;
 
-    while (Evals < MaxEvals && (StepPitch >= 0.05f || StepYaw >= 0.05f)) {
+    while (Evals < MaxEvals && (StepPitch >= 0.03f || StepYaw >= 0.03f)) {
         bool Improved = false;
-        const Angle Offsets[4] = {
-            {StepPitch, 0.0f},
-            {-StepPitch, 0.0f},
-            {0.0f, StepYaw},
-            {0.0f, -StepYaw},
+        const Angle Offsets[8] = {
+            {StepPitch, 0.0f},     {-StepPitch, 0.0f},     {0.0f, StepYaw},
+            {0.0f, -StepYaw},      {StepPitch, StepYaw},   {StepPitch, -StepYaw},
+            {-StepPitch, StepYaw}, {-StepPitch, -StepYaw},
         };
         for (const auto& Off : Offsets) {
             if (Evals >= MaxEvals) {

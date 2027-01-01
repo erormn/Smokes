@@ -8,7 +8,7 @@
 
 <br />
 <a href="https://github.com/erormn/Smokes">
-  <img src="docs/images/smoke-icon.svg" alt="SmokeFish HUD Icon" width="88" height="88">
+  <img src="docs/images/smoke-icon.svg" alt="SmokeFish Logo" width="112" height="112">
 </a>
 
 <h3 align="center">SmokeFish</h3>
