@@ -163,7 +163,7 @@ public:
         case Commands::CommandKind::Demo: {
             const auto Best = m_Controller->GetBestResult();
             if (!Best.has_value() || Best->TimedOut) {
-                m_Bridge->PrintChat("[Smokes] No valid lineup to demo yet.");
+                m_Bridge->PrintChat("[Smokes] No valid lineup yet.");
                 break;
             }
             m_Controller->StartDemo(Best->Spec);
@@ -179,7 +179,7 @@ public:
         }
         case Commands::CommandKind::Help:
             m_Bridge->PrintChat("[Smokes] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
-                                "!search [ndepth] | !demo | !stop | END=unload");
+                                "!search [ndepth] | !go | !stop | END=unload");
             break;
         case Commands::CommandKind::None:
             break;

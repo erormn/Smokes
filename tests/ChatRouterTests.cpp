@@ -11,7 +11,7 @@ TEST_CASE("ParseChatCommand handles all valid commands and defaults", "[Commands
     REQUIRE(ParseChatCommand("!target").Kind == CommandKind::SetTargetCrosshair);
     REQUIRE(ParseChatCommand("!target here").Kind == CommandKind::SetTargetHere);
     REQUIRE(ParseChatCommand("!stop").Kind == CommandKind::Stop);
-    REQUIRE(ParseChatCommand("!demo").Kind == CommandKind::Demo);
+    REQUIRE(ParseChatCommand("!go").Kind == CommandKind::Demo);
     REQUIRE(ParseChatCommand("!status").Kind == CommandKind::Status);
     REQUIRE(ParseChatCommand("!help").Kind == CommandKind::Help);
     REQUIRE(ParseChatCommand("hello team").Kind == CommandKind::None);
