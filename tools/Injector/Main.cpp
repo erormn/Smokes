@@ -9,8 +9,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <TlHelp32.h>
 #include <Windows.h>
+
+#include <TlHelp32.h>
 #include <winternl.h>
 
 namespace {
