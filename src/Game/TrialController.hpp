@@ -4,7 +4,10 @@
 #include "Optimizer/GrenadeSim.hpp"
 #include "Optimizer/SmokeOptimizer.hpp"
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -31,12 +34,33 @@ public:
     virtual void PrintHudChatOnly(std::string_view Msg) noexcept { PrintChat(Msg); }
     [[nodiscard]] virtual Vec3 GetPlayerPos() const noexcept = 0;
     [[nodiscard]] virtual std::optional<Vec3> RaycastTarget() const noexcept = 0;
+    [[nodiscard]] virtual std::optional<Optimizer::TraceHit>
+    RaycastFromView(Angle /*ViewAngles*/) const noexcept {
+        return std::nullopt;
+    }
+    virtual void DrawCircle(Vec3 /*Center*/, float /*Radius*/, int /*R*/, int /*G*/, int /*B*/,
+                            float /*Alpha*/, float /*Duration*/,
+                            bool /*NoDepthTest*/ = false) noexcept {}
+    virtual void DrawLine(Vec3 /*Start*/, Vec3 /*End*/, int /*R*/, int /*G*/, int /*B*/,
+                          float /*Duration*/, bool /*NoDepthTest*/ = false) noexcept {}
     [[nodiscard]] virtual const Optimizer::IWorldTracer* GetWorldTracer() const noexcept {
         return nullptr;
     }
 };
 
-enum class TrialState { Idle, Simulating, Reset, Aim, RunHold, Throw, FastForward, WaitDetonate };
+enum class TrialState {
+    Idle,
+    PickingTarget,
+    Simulating,
+    Reset,
+    Aim,
+    RunHold,
+    Throw,
+    FastForward,
+    WaitDetonate
+};
+
+enum class PickKind { Target, Origin };
 
 class TrialController {
 public:
@@ -44,6 +68,7 @@ public:
 
     void StartSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
     void StartSimSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
+    void ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> OnPicked) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
     void Stop() noexcept;
 
@@ -53,6 +78,21 @@ public:
     [[nodiscard]] bool IsActive() const noexcept {
         std::scoped_lock Lock(m_Mutex);
         return m_State != TrialState::Idle;
+    }
+    [[nodiscard]] bool IsPickingTarget() const noexcept {
+        return m_IsPicking.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool ShouldSwallowAttack() const noexcept {
+        if (m_IsPicking.load(std::memory_order_acquire)) {
+            return true;
+        }
+        const auto NowNs = std::chrono::steady_clock::now().time_since_epoch().count();
+        return NowNs < m_PickSwallowUntilNs.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool WantsViewOverride() const noexcept {
+        std::scoped_lock Lock(m_Mutex);
+        return m_State != TrialState::Idle && m_State != TrialState::Simulating &&
+               m_State != TrialState::PickingTarget;
     }
     [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
     [[nodiscard]] int GetTrialCount() const noexcept;
@@ -83,6 +123,12 @@ private:
     int m_StabPassed = 0;
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
+    PickKind m_PickKind = PickKind::Target;
+    std::function<void(Vec3)> m_OnTargetPicked;
+    std::atomic<bool> m_IsPicking{false};
+    std::atomic<std::int64_t> m_PickSwallowUntilNs{0};
+    bool m_PickLmbWasDown = false;
+    bool m_PickRmbWasDown = false;
     std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
     std::optional<ThrowSpec> m_CurrentSpec;
     int m_StateTicks = 0;

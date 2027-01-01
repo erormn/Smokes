@@ -2,6 +2,7 @@
 
 #include "Game/Offsets.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -62,6 +63,8 @@ bool Cs2GameBridge::Initialize() noexcept {
     m_TraceShapeFn = FindModulePattern(L"client.dll", PatternTable::kTraceShape);
     m_TraceInitFilterFn = FindModulePattern(L"client.dll", PatternTable::kTraceInitFilter);
     m_FindHudElementFn = FindModulePattern(L"client.dll", PatternTable::kFindHudElement);
+    m_DebugDrawCircleFn = FindModulePattern(L"client.dll", PatternTable::kDebugDrawCircle);
+    m_DebugDrawLineFn = FindModulePattern(L"client.dll", PatternTable::kDebugDrawLine);
     if (void* CallSite = FindModulePattern(L"client.dll", PatternTable::kHudChatPrintfCall);
         CallSite != nullptr) {
         const auto Rel = *reinterpret_cast<const std::int32_t*>(
@@ -97,6 +100,8 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_Tier0WarningFn = nullptr;
     m_FindHudElementFn = nullptr;
     m_HudChatPrintfFn = nullptr;
+    m_DebugDrawCircleFn = nullptr;
+    m_DebugDrawLineFn = nullptr;
     m_ClientBase = 0;
     m_Initialized = false;
 }
@@ -235,6 +240,54 @@ Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {
 
 std::optional<Vec3> Cs2GameBridge::RaycastTarget() const noexcept {
     return std::nullopt;
+}
+
+std::optional<Optimizer::TraceHit> Cs2GameBridge::RaycastFromView(Angle ViewAngles) const noexcept {
+    if (m_TraceManager == nullptr || m_TraceShapeFn == nullptr) {
+        return std::nullopt;
+    }
+    const Vec3 Origin = GetPlayerPos();
+    if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
+        return std::nullopt;
+    }
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    const float PitchRad = ViewAngles.Pitch * kDegToRad;
+    const float YawRad = ViewAngles.Yaw * kDegToRad;
+    const float CosPitch = std::cos(PitchRad);
+    const Vec3 Forward{CosPitch * std::cos(YawRad), CosPitch * std::sin(YawRad),
+                       -std::sin(PitchRad)};
+
+    const Vec3 EyePos{Origin.X, Origin.Y, Origin.Z + 64.0f};
+    constexpr float kMaxRayDist = 8192.0f;
+    const Vec3 EndPos{EyePos.X + Forward.X * kMaxRayDist, EyePos.Y + Forward.Y * kMaxRayDist,
+                      EyePos.Z + Forward.Z * kMaxRayDist};
+    const auto Hit = TraceHull(EyePos, EndPos, 0.0f);
+    if (Hit.Fraction < 1.0f) {
+        return Hit;
+    }
+    return std::nullopt;
+}
+
+void Cs2GameBridge::DrawCircle(Vec3 Center, float Radius, int R, int G, int B, float Alpha,
+                               float Duration, bool NoDepthTest) noexcept {
+    if (m_DebugDrawCircleFn == nullptr) {
+        return;
+    }
+    using DebugDrawCircleFn =
+        void(__fastcall*)(const Vec3*, const Vec3*, float, float, bool, float);
+    const Vec3 Rgb{static_cast<float>(R), static_cast<float>(G), static_cast<float>(B)};
+    reinterpret_cast<DebugDrawCircleFn>(m_DebugDrawCircleFn)(&Center, &Rgb, Alpha, Radius,
+                                                             NoDepthTest, Duration);
+}
+
+void Cs2GameBridge::DrawLine(Vec3 Start, Vec3 End, int R, int G, int B, float Duration,
+                             bool NoDepthTest) noexcept {
+    if (m_DebugDrawLineFn == nullptr) {
+        return;
+    }
+    using DebugDrawLineFn = void(__fastcall*)(const Vec3*, const Vec3*, int, int, int, bool, float);
+    reinterpret_cast<DebugDrawLineFn>(m_DebugDrawLineFn)(&Start, &End, R, G, B, NoDepthTest,
+                                                         Duration);
 }
 
 Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,

@@ -47,8 +47,14 @@ bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexc
         Ctrl != nullptr && Ctrl->IsActive()) {
         InputButtons Buttons{};
         Angle View{};
-        Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
         if (Input != nullptr) {
+            const auto* ViewAngles = reinterpret_cast<const float*>(
+                static_cast<const std::byte*>(Input) + PatternTable::kInputViewAnglesOffset);
+            View.Pitch = ViewAngles[0];
+            View.Yaw = ViewAngles[1];
+        }
+        Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
+        if (Input != nullptr && Ctrl->WantsViewOverride()) {
             auto* ViewAngles = reinterpret_cast<float*>(static_cast<std::byte*>(Input) +
                                                         PatternTable::kInputViewAnglesOffset);
             ViewAngles[0] = View.Pitch;

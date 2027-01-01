@@ -6,6 +6,11 @@
 #include <cmath>
 #include <cstdio>
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+
 namespace Smokes::Game {
 
 namespace {
@@ -16,12 +21,124 @@ constexpr int kResetSettleTicks = 36;
 constexpr int kPinPullTicks = 24;
 constexpr int kThrowReleaseTicks = 2;
 constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
+
+void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
+                        int G, int B) noexcept {
+    // Normalize surface normal (fallback to +Z).
+    Vec3 N = Hit.Normal;
+    const float NLen = std::sqrt(N.X * N.X + N.Y * N.Y + N.Z * N.Z);
+    if (NLen > 1e-4f) {
+        N.X /= NLen;
+        N.Y /= NLen;
+        N.Z /= NLen;
+    } else {
+        N = Vec3{0.0f, 0.0f, 1.0f};
+    }
+
+    // Build orthonormal tangent basis (U, V) in the surface plane.
+    const Vec3 Ref = (std::fabs(N.Z) < 0.9f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+    Vec3 U{Ref.Y * N.Z - Ref.Z * N.Y, Ref.Z * N.X - Ref.X * N.Z, Ref.X * N.Y - Ref.Y * N.X};
+    const float ULen = std::sqrt(U.X * U.X + U.Y * U.Y + U.Z * U.Z);
+    if (ULen > 1e-4f) {
+        U.X /= ULen;
+        U.Y /= ULen;
+        U.Z /= ULen;
+    }
+    const Vec3 V{N.Y * U.Z - N.Z * U.Y, N.Z * U.X - N.X * U.Z, N.X * U.Y - N.Y * U.X};
+
+    const auto* Tracer = Bridge.GetWorldTracer();
+    const Vec3 CenterAir{Hit.EndPos.X + N.X * 2.0f, Hit.EndPos.Y + N.Y * 2.0f,
+                         Hit.EndPos.Z + N.Z * 2.0f};
+    auto ProjectOntoSurface = [&](Vec3 Raw, float Rad) noexcept -> Vec3 {
+        if (Tracer != nullptr) {
+            const Vec3 TargetAir{Raw.X + N.X * 2.0f, Raw.Y + N.Y * 2.0f, Raw.Z + N.Z * 2.0f};
+            // 1. Radial trace from CenterAir to TargetAir catches concave corners (walls/floors).
+            const auto RadHit = Tracer->TraceHull(CenterAir, TargetAir, 0.0f);
+            if (RadHit.Fraction < 1.0f) {
+                const float Rem = Rad * (1.0f - RadHit.Fraction);
+                const Vec3 WN = RadHit.Normal;
+                // Fold remaining radius along the tangent of the hit wall (outward along +N).
+                Vec3 FoldDir{N.X, N.Y, N.Z};
+                const float Dot = FoldDir.X * WN.X + FoldDir.Y * WN.Y + FoldDir.Z * WN.Z;
+                FoldDir.X -= WN.X * Dot;
+                FoldDir.Y -= WN.Y * Dot;
+                FoldDir.Z -= WN.Z * Dot;
+                const float FLen = std::sqrt(FoldDir.X * FoldDir.X + FoldDir.Y * FoldDir.Y +
+                                             FoldDir.Z * FoldDir.Z);
+                const Vec3 CornerAir{RadHit.EndPos.X + WN.X * 2.0f, RadHit.EndPos.Y + WN.Y * 2.0f,
+                                     RadHit.EndPos.Z + WN.Z * 2.0f};
+                if (FLen > 1e-4f && Rem > 0.5f) {
+                    const float Inv = Rem / FLen;
+                    const Vec3 FoldEnd{CornerAir.X + FoldDir.X * Inv, CornerAir.Y + FoldDir.Y * Inv,
+                                       CornerAir.Z + FoldDir.Z * Inv};
+                    const auto FoldHit = Tracer->TraceHull(CornerAir, FoldEnd, 0.0f);
+                    return (FoldHit.Fraction < 1.0f)
+                               ? Vec3{FoldHit.EndPos.X + FoldHit.Normal.X * 1.5f,
+                                      FoldHit.EndPos.Y + FoldHit.Normal.Y * 1.5f,
+                                      FoldHit.EndPos.Z + FoldHit.Normal.Z * 1.5f}
+                               : FoldEnd;
+                }
+                return CornerAir;
+            }
+
+            // 2. Otherwise trace along -N to drape onto convex slopes, curbs, stairs, and poles.
+            const Vec3 DownEnd{Raw.X - N.X * 26.0f, Raw.Y - N.Y * 26.0f, Raw.Z - N.Z * 26.0f};
+            const auto SurfHit = Tracer->TraceHull(TargetAir, DownEnd, 0.0f);
+            if (SurfHit.Fraction < 1.0f) {
+                return Vec3{SurfHit.EndPos.X + SurfHit.Normal.X * 1.5f,
+                            SurfHit.EndPos.Y + SurfHit.Normal.Y * 1.5f,
+                            SurfHit.EndPos.Z + SurfHit.Normal.Z * 1.5f};
+            }
+        }
+        return Vec3{Raw.X + N.X * 1.5f, Raw.Y + N.Y * 1.5f, Raw.Z + N.Z * 1.5f};
+    };
+
+    constexpr float kLineDur = 0.017f;
+    constexpr int kSegments = 32;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    for (const float RScale : {Radius - 1.2f, Radius}) {
+        Vec3 RingPts[kSegments]{};
+        for (int I = 0; I < kSegments; ++I) {
+            const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(kSegments);
+            const float Ca = std::cos(AngleRad) * RScale;
+            const float Sa = std::sin(AngleRad) * RScale;
+            const Vec3 Raw{Hit.EndPos.X + U.X * Ca + V.X * Sa, Hit.EndPos.Y + U.Y * Ca + V.Y * Sa,
+                           Hit.EndPos.Z + U.Z * Ca + V.Z * Sa};
+            RingPts[I] = ProjectOntoSurface(Raw, RScale);
+        }
+        for (int I = 0; I < kSegments; ++I) {
+            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % kSegments], R, G, B, kLineDur, false);
+        }
+    }
+
+    // Center dot (two tight tangent rings) + short normal stem.
+    for (const float DotR : {1.5f, 3.0f}) {
+        constexpr int kDotSegs = 8;
+        Vec3 DotPts[kDotSegs]{};
+        for (int I = 0; I < kDotSegs; ++I) {
+            const float A = (kTwoPi * static_cast<float>(I)) / static_cast<float>(kDotSegs);
+            const float Ca = std::cos(A) * DotR;
+            const float Sa = std::sin(A) * DotR;
+            DotPts[I] = Vec3{Hit.EndPos.X + U.X * Ca + V.X * Sa + N.X * 1.5f,
+                             Hit.EndPos.Y + U.Y * Ca + V.Y * Sa + N.Y * 1.5f,
+                             Hit.EndPos.Z + U.Z * Ca + V.Z * Sa + N.Z * 1.5f};
+        }
+        for (int I = 0; I < kDotSegs; ++I) {
+            Bridge.DrawLine(DotPts[I], DotPts[(I + 1) % kDotSegs], R, G, B, kLineDur, false);
+        }
+    }
+    const Vec3 Center{Hit.EndPos.X + N.X * 1.5f, Hit.EndPos.Y + N.Y * 1.5f,
+                      Hit.EndPos.Z + N.Z * 1.5f};
+    const Vec3 Tip{Center.X + N.X * 10.0f, Center.Y + N.Y * 10.0f, Center.Z + N.Z * 10.0f};
+    Bridge.DrawLine(Center, Tip, R, G, B, kLineDur, false);
+}
 } // namespace
 
 void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
                                   Optimizer::OptimizerConfig Config) noexcept {
     std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
+    m_IsPicking.store(false, std::memory_order_release);
     m_Target = Target;
     m_IsDemo = false;
     m_LastSimBest.reset();
@@ -44,6 +161,7 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
         return;
     }
     m_State = TrialState::Simulating;
+    m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
     m_Target = Target;
     m_SimConfig = Config;
@@ -62,9 +180,40 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
     m_Bridge.PrintHudChatOnly(" \x01[Smokes] Searching... (\x04!stop\x01 to cancel)");
 }
 
+void TrialController::ToggleTargetPick(PickKind Kind, std::function<void(Vec3)> OnPicked) noexcept {
+    std::scoped_lock Lock(m_Mutex);
+    if (m_State == TrialState::PickingTarget && m_PickKind == Kind) {
+        m_State = TrialState::Idle;
+        m_IsPicking.store(false, std::memory_order_release);
+        m_OnTargetPicked = nullptr;
+        m_Bridge.PrintHudChatOnly(" \x01[Smokes] Picker \x09"
+                                  "cancelled\x01.");
+        return;
+    }
+    m_State = TrialState::PickingTarget;
+    m_IsPicking.store(true, std::memory_order_release);
+    m_PickKind = Kind;
+    m_IsDemo = false;
+    m_CurrentSpec.reset();
+    m_OnTargetPicked = std::move(OnPicked);
+    m_PickLmbWasDown = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    m_PickRmbWasDown = (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+    m_Bridge.ExecuteCommand("sv_cheats 1");
+    if (Kind == PickKind::Target) {
+        m_Bridge.PrintHudChatOnly(" \x01[Smokes] \x02"
+                                  "Destination\x01 picker: \x04LMB\x01 to set, \x09RMB\x01 or \x09"
+                                  "F2\x01 to cancel.");
+    } else {
+        m_Bridge.PrintHudChatOnly(
+            " \x01[Smokes] \x0BThrow Pos\x01 picker: \x04LMB\x01 to set, \x09RMB\x01 or \x09"
+            "F3\x01 to cancel.");
+    }
+}
+
 void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
+    m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
     m_CurrentSpec.reset();
     m_Bridge.SetMouseButtons(false, false);
@@ -79,6 +228,7 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
 void TrialController::Stop() noexcept {
     std::scoped_lock Lock(m_Mutex);
     m_State = TrialState::Idle;
+    m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
     m_CurrentSpec.reset();
     m_StateTicks = 0;
@@ -281,6 +431,56 @@ void TrialController::FinishSimSearch() noexcept {
 }
 
 void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept {
+    std::function<void(Vec3)> PickedCb;
+    std::optional<Vec3> PickedPos;
+    {
+        std::scoped_lock Lock(m_Mutex);
+        if (m_State == TrialState::PickingTarget) {
+            const auto Hit = m_Bridge.RaycastFromView(OutAngle);
+            if (Hit.has_value()) {
+                if (m_PickKind == PickKind::Target) {
+                    DrawConformingRing(m_Bridge, *Hit, 18.0f, 255, 48, 0);
+                } else {
+                    DrawConformingRing(m_Bridge, *Hit, 18.0f, 40, 150, 255);
+                }
+            }
+
+            const bool LmbDown = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+            const bool RmbDown = (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+            if (LmbDown && !m_PickLmbWasDown && Hit.has_value()) {
+                PickedPos = Hit->EndPos;
+                PickedCb = std::move(m_OnTargetPicked);
+                m_State = TrialState::Idle;
+                m_IsPicking.store(false, std::memory_order_release);
+                const auto UntilNs =
+                    (std::chrono::steady_clock::now() + std::chrono::milliseconds(250))
+                        .time_since_epoch()
+                        .count();
+                m_PickSwallowUntilNs.store(UntilNs, std::memory_order_release);
+            } else if (RmbDown && !m_PickRmbWasDown) {
+                m_OnTargetPicked = nullptr;
+                m_State = TrialState::Idle;
+                m_IsPicking.store(false, std::memory_order_release);
+                const auto UntilNs =
+                    (std::chrono::steady_clock::now() + std::chrono::milliseconds(250))
+                        .time_since_epoch()
+                        .count();
+                m_PickSwallowUntilNs.store(UntilNs, std::memory_order_release);
+                m_Bridge.PrintHudChatOnly(" \x01[Smokes] Picker \x09"
+                                          "cancelled\x01.");
+            }
+            m_PickLmbWasDown = LmbDown;
+            m_PickRmbWasDown = RmbDown;
+            if (!PickedCb) {
+                return;
+            }
+        }
+    }
+    if (PickedCb && PickedPos.has_value()) {
+        PickedCb(*PickedPos);
+        return;
+    }
+
     std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::Simulating) {
         StepSimSearch();
@@ -397,6 +597,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         }
         break;
     }
+    case TrialState::PickingTarget:
     case TrialState::Simulating:
     case TrialState::Idle:
         break;

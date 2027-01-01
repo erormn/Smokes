@@ -17,6 +17,7 @@ namespace Smokes {
 
 namespace {
 std::atomic<Game::SmokeEventListener*> g_ChatListener{nullptr};
+std::atomic<Game::TrialController*> g_Controller{nullptr};
 Core::ScopedHook g_ExecCmdHook;
 
 using ExecuteClientCmdFn = void(__fastcall*)(void*, unsigned int, const char*, char, std::int64_t,
@@ -41,7 +42,14 @@ void __fastcall ExecuteClientCmdDetour(void* Engine, unsigned int Slot, const ch
                                        char Unrestricted, std::int64_t A5,
                                        std::int64_t A6) noexcept {
     if (Cmd != nullptr) {
-        const auto Chat = ExtractChatText(Cmd);
+        const std::string_view CmdView(Cmd);
+        if (auto* Ctrl = g_Controller.load(std::memory_order_acquire);
+            Ctrl != nullptr && Ctrl->ShouldSwallowAttack()) {
+            if (CmdView.starts_with("+attack") || CmdView.starts_with("-attack")) {
+                return;
+            }
+        }
+        const auto Chat = ExtractChatText(CmdView);
         if (!Chat.empty() && Chat.front() == '!') {
             if (auto* Listener = g_ChatListener.load(std::memory_order_acquire);
                 Listener != nullptr) {
@@ -76,6 +84,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         Game::CreateMoveHook MoveHook;
 
         g_ChatListener.store(&EventListener, std::memory_order_release);
+        g_Controller.store(&Controller, std::memory_order_release);
         const bool ChatOk = g_ExecCmdHook.Install(Bridge.GetExecuteClientCmdFn(),
                                                   reinterpret_cast<void*>(&ExecuteClientCmdDetour));
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
@@ -134,11 +143,18 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         }
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {
+            if ((::GetAsyncKeyState(VK_F2) & 1) != 0) {
+                EventListener.HandleChatMessage("!pick");
+            }
+            if ((::GetAsyncKeyState(VK_F3) & 1) != 0) {
+                EventListener.HandleChatMessage("!pick origin");
+            }
             ::Sleep(50);
         }
 
         // Uninstall hooks first so game thread cannot race with Stop()/Shutdown().
         g_ChatListener.store(nullptr, std::memory_order_release);
+        g_Controller.store(nullptr, std::memory_order_release);
         g_ExecCmdHook.Reset();
         EventListener.Unregister();
         MoveHook.Uninstall();

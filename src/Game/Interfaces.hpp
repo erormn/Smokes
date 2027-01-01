@@ -22,6 +22,12 @@ public:
                              std::string_view Msg) noexcept;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
+    [[nodiscard]] std::optional<Optimizer::TraceHit>
+    RaycastFromView(Angle ViewAngles) const noexcept override;
+    void DrawCircle(Vec3 Center, float Radius, int R, int G, int B, float Alpha, float Duration,
+                    bool NoDepthTest = false) noexcept override;
+    void DrawLine(Vec3 Start, Vec3 End, int R, int G, int B, float Duration,
+                  bool NoDepthTest = false) noexcept override;
     [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
         return (m_TraceManager != nullptr && m_TraceShapeFn != nullptr) ? this : nullptr;
     }
@@ -46,6 +52,8 @@ private:
     void* m_Tier0WarningFn = nullptr;
     void* m_FindHudElementFn = nullptr;
     void* m_HudChatPrintfFn = nullptr;
+    void* m_DebugDrawCircleFn = nullptr;
+    void* m_DebugDrawLineFn = nullptr;
     std::uintptr_t m_ClientBase = 0;
     bool m_Initialized = false;
 };

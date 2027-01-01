@@ -107,13 +107,34 @@ public:
             m_Bridge->PrintChat(Buf);
             break;
         }
+        case Commands::CommandKind::Pick: {
+            m_Controller->ToggleTargetPick(PickKind::Target, [this](Vec3 Pos) {
+                m_Target = Pos;
+                char Buf[128];
+                std::snprintf(Buf, sizeof(Buf), "[Smokes] Destination set to (%.1f, %.1f, %.1f).",
+                              Pos.X, Pos.Y, Pos.Z);
+                m_Bridge->PrintChat(Buf);
+            });
+            break;
+        }
+        case Commands::CommandKind::PickOrigin: {
+            m_Controller->ToggleTargetPick(PickKind::Origin, [this](Vec3 Pos) {
+                m_OriginOverride = Pos;
+                char Buf[128];
+                std::snprintf(Buf, sizeof(Buf), "[Smokes] Throw pos set to (%.1f, %.1f, %.1f).",
+                              Pos.X, Pos.Y, Pos.Z);
+                m_Bridge->PrintChat(Buf);
+            });
+            break;
+        }
         case Commands::CommandKind::Find: {
             if (!m_Target.has_value()) {
                 m_Bridge->PrintChat(
-                    "[Smokes] No target set. Stand at destination and type !target here");
+                    "[Smokes] No target set. Press F2 (!pick) or type !target here");
                 break;
             }
-            const Vec3 Origin = m_Bridge->GetPlayerPos();
+            const Vec3 Origin =
+                m_OriginOverride.has_value() ? *m_OriginOverride : m_Bridge->GetPlayerPos();
             if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
                 m_Bridge->PrintChat("[Smokes] Refusing !find: player origin read as (0,0,0).");
                 break;
@@ -152,8 +173,8 @@ public:
             break;
         }
         case Commands::CommandKind::Help:
-            m_Bridge->PrintChat("[Smokes] !target here | !find [tol] | !demo | !status | !stop | "
-                                "!help | END=unload");
+            m_Bridge->PrintChat("[Smokes] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
+                                "!find [tol] | !demo | !stop | END=unload");
             break;
         case Commands::CommandKind::None:
             break;
@@ -166,6 +187,7 @@ private:
     void* m_EventManager = nullptr;
     bool m_Registered = false;
     std::optional<Vec3> m_Target{};
+    std::optional<Vec3> m_OriginOverride{};
 };
 
 } // namespace Smokes::Game
