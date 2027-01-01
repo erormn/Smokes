@@ -34,3 +34,11 @@ TEST_CASE("ScanPattern finds exact and wildcard byte sequences", "[Game]") {
     const auto Empty = ScanPattern(Buf, "");
     REQUIRE_FALSE(Empty.has_value());
 }
+
+TEST_CASE("ParseSteamInfValue extracts ClientVersion and handles missing keys", "[Core]") {
+    constexpr std::string_view Sample = "ClientVersion=2000955\r\nPatchVersion=1.42.0.2\n";
+    const auto ClientVer = Smokes::Core::ParseSteamInfValue(Sample, "ClientVersion");
+    REQUIRE(ClientVer.has_value());
+    REQUIRE(*ClientVer == "2000955");
+    REQUIRE_FALSE(Smokes::Core::ParseSteamInfValue(Sample, "MissingKey").has_value());
+}

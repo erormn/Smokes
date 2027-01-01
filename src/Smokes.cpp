@@ -81,6 +81,17 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
 
         const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
 
+        if (const auto Ver = Core::ReadCs2ClientVersion();
+            Ver.has_value() && *Ver != Core::kExpectedClientVersion) {
+            char WarnBuf[192];
+            std::snprintf(WarnBuf, sizeof(WarnBuf),
+                          "[Smokes] WARNING: CS2 ClientVersion=%s (expected %.*s) - offsets may "
+                          "be stale!",
+                          Ver->c_str(), static_cast<int>(Core::kExpectedClientVersion.size()),
+                          Core::kExpectedClientVersion.data());
+            Bridge.PrintChat(WarnBuf);
+        }
+
         char Banner[256];
         std::snprintf(Banner, sizeof(Banner),
                       "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat=%s | "

@@ -133,16 +133,39 @@ void Cs2GameBridge::ZeroVelocity() noexcept {
 }
 
 void Cs2GameBridge::PrintChat(std::string_view Msg) noexcept {
-    if (m_Tier0MsgFn == nullptr || Msg.empty()) {
+    if (Msg.empty()) {
         return;
     }
-    using MsgFn = void(__cdecl*)(const char*, ...);
-    char Buf[512];
-    const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
-    std::memcpy(Buf, Msg.data(), Len);
-    Buf[Len] = '\n';
-    Buf[Len + 1] = '\0';
-    reinterpret_cast<MsgFn>(m_Tier0MsgFn)("%s", Buf);
+    if (m_Tier0MsgFn != nullptr) {
+        using MsgFn = void(__cdecl*)(const char*, ...);
+        char Buf[512];
+        const std::size_t Len = (Msg.size() < sizeof(Buf) - 2) ? Msg.size() : (sizeof(Buf) - 2);
+        std::memcpy(Buf, Msg.data(), Len);
+        Buf[Len] = '\n';
+        Buf[Len + 1] = '\0';
+        reinterpret_cast<MsgFn>(m_Tier0MsgFn)("%s", Buf);
+    }
+    // Echo to in-game HUD chat via `say` (sanitized to single line, no command chaining).
+    if (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr) {
+        char ChatCmd[384];
+        std::size_t Out = 0;
+        constexpr std::string_view Prefix = "say \"";
+        std::memcpy(ChatCmd, Prefix.data(), Prefix.size());
+        Out += Prefix.size();
+        for (char C : Msg) {
+            if (Out >= sizeof(ChatCmd) - 3) {
+                break;
+            }
+            if (C == '"' || C == '\r' || C == '\n' || C == ';') {
+                ChatCmd[Out++] = ' ';
+            } else {
+                ChatCmd[Out++] = C;
+            }
+        }
+        ChatCmd[Out++] = '"';
+        ChatCmd[Out] = '\0';
+        ExecuteCommand(std::string_view(ChatCmd, Out));
+    }
 }
 
 Vec3 Cs2GameBridge::GetPlayerPos() const noexcept {
