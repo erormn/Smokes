@@ -17,6 +17,7 @@ public:
     void PrintChat(std::string_view Msg) noexcept override;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override;
+    [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
 
 private:
     void* m_EngineClient = nullptr;

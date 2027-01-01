@@ -21,6 +21,8 @@ private:
     static inline std::atomic<TrialController*> s_Controller{nullptr};
     static inline std::atomic<CreateMoveHook*> s_Instance{nullptr};
     static inline std::atomic<int> s_InFlight{0};
+    static inline void* s_GetCmdSeqFn = nullptr;
+    static inline void* s_GetCmdBySeqFn = nullptr;
 };
 
 } // namespace Smokes::Game

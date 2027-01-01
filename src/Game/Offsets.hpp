@@ -25,6 +25,10 @@ struct PatternTable {
 
     static constexpr std::string_view kCreateMove =
         "85 D2 0F 85 ? ? ? ? 48 8B C4 44 88 40 18";
+    static constexpr std::string_view kGetUserCmdSequence =
+        "48 83 EC 28 E8 ? ? ? ? 8B 80";
+    static constexpr std::string_view kGetUserCmdBySeq =
+        "40 53 48 83 EC ? 8B DA E8 ? ? ? ? 4C 8B C0";
     static constexpr std::string_view kHudChatPrintfCall =
         "E8 ? ? ? ? 49 8B 4E 20 BA ? ? ? ?";
     static constexpr std::string_view kGetChatObject =

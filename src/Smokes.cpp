@@ -7,6 +7,7 @@
 #include "Game/TrialController.hpp"
 
 #include <MinHook.h>
+#include <cstdio>
 
 namespace Smokes {
 
@@ -26,18 +27,30 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     Game::Cs2GameBridge Bridge;
     if (Bridge.Initialize()) {
         Game::TrialController Controller(Bridge);
-        Game::SmokeEventListener EventListener(&Controller);
+        Game::SmokeEventListener EventListener(&Controller, &Bridge);
         Game::CreateMoveHook MoveHook;
-        (void)EventListener;
-        (void)MoveHook.Install(&Controller);
+
+        const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
+        const bool MoveOk = MoveHook.Install(&Controller);
+
+        char Banner[256];
+        std::snprintf(
+            Banner,
+            sizeof(Banner),
+            "[Smokes] Loaded (-insecure). CreateMove=%s | Events=%s | Chat: !target here, !find, !stop, !demo, !status | END to unload.",
+            MoveOk ? "OK" : "FAIL",
+            EventsOk ? "OK" : "FAIL");
+        Bridge.PrintChat(Banner);
 
         while ((::GetAsyncKeyState(VK_END) & 1) == 0) {
             ::Sleep(50);
         }
 
-        // Uninstall hook first so game thread cannot race with Stop()/Shutdown().
+        // Uninstall hooks first so game thread cannot race with Stop()/Shutdown().
+        EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();
+        Bridge.PrintChat("[Smokes] Unloaded cleanly.");
         Bridge.Shutdown();
     }
 

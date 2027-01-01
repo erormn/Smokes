@@ -1,21 +1,174 @@
 #pragma once
 
+#include "Commands/ChatRouter.hpp"
 #include "Game/TrialController.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <optional>
+#include <string_view>
 
 namespace Smokes::Game {
 
-class SmokeEventListener {
+struct IGameEvent {
+    virtual ~IGameEvent() = default;
+    virtual const char* GetName() const = 0;
+    virtual bool GetBool(const char* KeyName, bool DefaultVal = false) const = 0;
+    virtual int GetInt(const char* KeyName, int DefaultVal = 0) const = 0;
+    virtual std::uint64_t GetUint64(const char* KeyName, std::uint64_t DefaultVal = 0) const = 0;
+    virtual float GetFloat(const char* KeyName, float DefaultVal = 0.0f) const = 0;
+    virtual const char* GetString(const char* KeyName, const char* DefaultVal = "") const = 0;
+};
+
+struct IGameEventListener2 {
+    virtual ~IGameEventListener2() = default;
+    virtual void FireGameEvent(IGameEvent* Event) = 0;
+};
+
+class SmokeEventListener final : public IGameEventListener2 {
 public:
-    explicit SmokeEventListener(TrialController* Controller) noexcept : m_Controller(Controller) {}
+    SmokeEventListener(TrialController* Controller, IGameBridge* Bridge) noexcept
+        : m_Controller(Controller), m_Bridge(Bridge) {}
+
+    [[nodiscard]] bool Register(void* GameEventManager) noexcept {
+        if (GameEventManager == nullptr) {
+            return false;
+        }
+        m_EventManager = GameEventManager;
+        // Source2 IGameEventManager2::AddListener is at vtable index 3.
+        using AddListenerFn = bool(__fastcall*)(void*, IGameEventListener2*, const char*, bool);
+        auto** VTable = *reinterpret_cast<void***>(m_EventManager);
+        if (VTable == nullptr || VTable[3] == nullptr) {
+            return false;
+        }
+        auto* AddListener = reinterpret_cast<AddListenerFn>(VTable[3]);
+        const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", false);
+        const bool OkChat = AddListener(m_EventManager, this, "player_chat", false);
+        m_Registered = OkSmoke || OkChat;
+        return m_Registered;
+    }
+
+    void Unregister() noexcept {
+        if (!m_Registered || m_EventManager == nullptr) {
+            return;
+        }
+        // Source2 IGameEventManager2::RemoveListener is at vtable index 5.
+        using RemoveListenerFn = void(__fastcall*)(void*, IGameEventListener2*);
+        auto** VTable = *reinterpret_cast<void***>(m_EventManager);
+        if (VTable != nullptr && VTable[5] != nullptr) {
+            reinterpret_cast<RemoveListenerFn>(VTable[5])(m_EventManager, this);
+        }
+        m_Registered = false;
+        m_EventManager = nullptr;
+    }
+
+    void FireGameEvent(IGameEvent* Event) noexcept override {
+        if (Event == nullptr || m_Controller == nullptr || m_Bridge == nullptr) {
+            return;
+        }
+        const char* Name = Event->GetName();
+        if (Name == nullptr) {
+            return;
+        }
+
+        if (std::strcmp(Name, "smokegrenade_detonate") == 0) {
+            const float X = Event->GetFloat("x", 0.0f);
+            const float Y = Event->GetFloat("y", 0.0f);
+            const float Z = Event->GetFloat("z", 0.0f);
+            OnSmokeDetonateEvent(X, Y, Z);
+            return;
+        }
+
+        if (std::strcmp(Name, "player_chat") == 0) {
+            const char* Text = Event->GetString("text", "");
+            if (Text != nullptr && Text[0] != '\0') {
+                HandleChatMessage(Text);
+            }
+        }
+    }
 
     void OnSmokeDetonateEvent(float X, float Y, float Z) noexcept {
+        if (m_Bridge != nullptr) {
+            char Buf[128];
+            std::snprintf(
+                Buf, sizeof(Buf), "[Smokes] Detonated at (%.1f, %.1f, %.1f)", X, Y, Z);
+            m_Bridge->PrintChat(Buf);
+        }
         if (m_Controller != nullptr) {
             m_Controller->OnSmokeDetonated(Vec3{X, Y, Z});
         }
     }
 
+    void HandleChatMessage(std::string_view Text) noexcept {
+        const auto Parsed = Commands::ParseChatCommand(Text);
+        if (!Parsed.Error.empty()) {
+            m_Bridge->PrintChat(std::string("[Smokes] ") + Parsed.Error);
+            return;
+        }
+
+        switch (Parsed.Kind) {
+        case Commands::CommandKind::SetTargetHere:
+        case Commands::CommandKind::SetTargetCrosshair: {
+            m_Target = m_Bridge->GetPlayerPos();
+            char Buf[128];
+            std::snprintf(
+                Buf,
+                sizeof(Buf),
+                "[Smokes] Target set to (%.1f, %.1f, %.1f)",
+                m_Target->X,
+                m_Target->Y,
+                m_Target->Z);
+            m_Bridge->PrintChat(Buf);
+            break;
+        }
+        case Commands::CommandKind::Find: {
+            if (!m_Target.has_value()) {
+                m_Bridge->PrintChat("[Smokes] No target set. Stand at destination and type !target here");
+                break;
+            }
+            const Vec3 Origin = m_Bridge->GetPlayerPos();
+            Optimizer::OptimizerConfig Cfg{};
+            Cfg.Tolerance = Parsed.Tolerance;
+            Cfg.Budget = Parsed.Budget;
+            m_Controller->StartSearch(Origin, *m_Target, Cfg);
+            break;
+        }
+        case Commands::CommandKind::Stop:
+            m_Controller->Stop();
+            m_Bridge->PrintChat("[Smokes] Search stopped.");
+            break;
+        case Commands::CommandKind::Demo: {
+            const auto Best = m_Controller->GetBestResult();
+            if (!Best.has_value() || Best->TimedOut) {
+                m_Bridge->PrintChat("[Smokes] No valid lineup to demo yet.");
+                break;
+            }
+            m_Controller->StartDemo(Best->Spec);
+            break;
+        }
+        case Commands::CommandKind::Status: {
+            char Buf[160];
+            std::snprintf(
+                Buf,
+                sizeof(Buf),
+                "[Smokes] Active=%s | Trials=%d | Target=%s",
+                m_Controller->IsActive() ? "yes" : "no",
+                m_Controller->GetTrialCount(),
+                m_Target.has_value() ? "set" : "none");
+            m_Bridge->PrintChat(Buf);
+            break;
+        }
+        case Commands::CommandKind::None:
+            break;
+        }
+    }
+
 private:
     TrialController* m_Controller = nullptr;
+    IGameBridge* m_Bridge = nullptr;
+    void* m_EventManager = nullptr;
+    bool m_Registered = false;
+    std::optional<Vec3> m_Target{};
 };
 
 } // namespace Smokes::Game
