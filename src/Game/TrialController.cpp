@@ -52,6 +52,7 @@ void TrialController::Stop() noexcept {
     m_CurrentSpec.reset();
     m_StateTicks = 0;
     m_FlightElapsed = 0.0f;
+    m_Bridge.ExecuteCommand("-attack; -attack2; -jump; -forward");
     m_Bridge.SetTimescale(kNormalTimescale);
 }
 
@@ -141,8 +142,21 @@ void TrialController::OnTick(
     }
     case TrialState::Aim: {
         // Hold pin pull long enough for CS2 grenade prime animation before release.
-        OutButtons.Attack = (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
-        OutButtons.Attack2 = (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        const bool UseLmb =
+            (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        const bool UseRmb =
+            (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        OutButtons.Attack = UseLmb;
+        OutButtons.Attack2 = UseRmb;
+        if (m_StateTicks == 0) {
+            if (UseLmb && UseRmb) {
+                m_Bridge.ExecuteCommand("+attack; +attack2");
+            } else if (UseLmb) {
+                m_Bridge.ExecuteCommand("+attack");
+            } else {
+                m_Bridge.ExecuteCommand("+attack2");
+            }
+        }
         ++m_StateTicks;
         if (m_StateTicks >= kPinPullTicks) {
             m_State = (Spec.RunTicks > 0) ? TrialState::RunHold : TrialState::Throw;
@@ -154,6 +168,9 @@ void TrialController::OnTick(
         OutButtons.Attack = (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Attack2 = (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Forward = true;
+        if (m_StateTicks == 0) {
+            m_Bridge.ExecuteCommand("+forward");
+        }
         ++m_StateTicks;
         if (m_StateTicks >= Spec.RunTicks) {
             m_State = TrialState::Throw;
@@ -171,6 +188,17 @@ void TrialController::OnTick(
                                    Spec.Mode.Move == MoveMode::RunJump);
         OutButtons.Jump = NeedsJump && (m_StateTicks == 0);
         OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
+        if (m_StateTicks == 0) {
+            if (NeedsJump && NeedsForward) {
+                m_Bridge.ExecuteCommand("+forward; +jump; -attack; -attack2");
+            } else if (NeedsJump) {
+                m_Bridge.ExecuteCommand("+jump; -attack; -attack2");
+            } else {
+                m_Bridge.ExecuteCommand("-attack; -attack2");
+            }
+        } else {
+            m_Bridge.ExecuteCommand("-jump; -forward");
+        }
         ++m_StateTicks;
         if (m_StateTicks >= kThrowReleaseTicks) {
             m_State = TrialState::FastForward;
