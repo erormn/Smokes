@@ -11,8 +11,8 @@ namespace {
 constexpr float kFastTimescale = 10.0f;
 constexpr float kNormalTimescale = 1.0f;
 constexpr float kMaxFlightSeconds = 6.0f;
-constexpr int kResetSettleTicks = 10;
-constexpr int kPinPullTicks = 16;
+constexpr int kResetSettleTicks = 36;
+constexpr int kPinPullTicks = 24;
 constexpr int kThrowReleaseTicks = 2;
 } // namespace
 
