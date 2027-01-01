@@ -39,7 +39,7 @@
 
 ## About
 
-SmokeFish finds CS2 smoke lineups from your throw zone to any target in-memory with zero FPS lag.
+SmokeFish finds CS2 smoke lineups from your throw zone to any target in-memory.
 
 Instead of throwing grenades in real time, SmokeFish searches across walkable stand spots off-thread on prebuilt `.s2mg` Rubikon BVH geometry (with live `CGameTraceManager::TraceShape` verification and fallback). A standardized Matérn-3/2 Gaussian Process with Expected Improvement searches distance-prioritized throw modes, polishes the best candidate with stability-centered refinement, and checks four `±0.2°` angle offsets.
 
