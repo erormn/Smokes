@@ -13,9 +13,7 @@ namespace {
 
 class FakeGameBridge final : public IGameBridge {
 public:
-    void ExecuteCommand(std::string_view Cmd) noexcept override {
-        Commands.emplace_back(Cmd);
-    }
+    void ExecuteCommand(std::string_view Cmd) noexcept override { Commands.emplace_back(Cmd); }
     void SetTimescale(float Scale) noexcept override {
         LastTimescale = Scale;
         Timescales.push_back(Scale);
@@ -25,9 +23,7 @@ public:
         LastRmb = RmbDown;
     }
     void ZeroVelocity() noexcept override { ++VelocityZeroCount; }
-    void PrintChat(std::string_view Msg) noexcept override {
-        ChatLog.emplace_back(Msg);
-    }
+    void PrintChat(std::string_view Msg) noexcept override { ChatLog.emplace_back(Msg); }
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override { return PlayerPos; }
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override { return RaycastPos; }
 

@@ -17,17 +17,14 @@ public:
     explicit GaussianProcess(double LengthScale = 1.0, double NoiseVar = 1e-4) noexcept
         : m_LengthScale(LengthScale), m_NoiseVar(NoiseVar) {}
 
-    [[nodiscard]] bool Fit(
-        std::span<const Eigen::VectorXd> Samples,
-        std::span<const double> Losses) noexcept;
+    [[nodiscard]] bool Fit(std::span<const Eigen::VectorXd> Samples,
+                           std::span<const double> Losses) noexcept;
 
-    [[nodiscard]] std::optional<Prediction> Predict(
-        const Eigen::VectorXd& Point) const noexcept;
+    [[nodiscard]] std::optional<Prediction> Predict(const Eigen::VectorXd& Point) const noexcept;
 
 private:
-    [[nodiscard]] double ComputeMatern32(
-        const Eigen::VectorXd& A,
-        const Eigen::VectorXd& B) const noexcept;
+    [[nodiscard]] double ComputeMatern32(const Eigen::VectorXd& A,
+                                         const Eigen::VectorXd& B) const noexcept;
 
     double m_LengthScale;
     double m_NoiseVar;

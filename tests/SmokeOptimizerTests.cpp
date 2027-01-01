@@ -27,7 +27,8 @@ TrialResult SimulateThrow(const ThrowSpec& Spec, const Vec3& Target) {
 
 } // namespace
 
-TEST_CASE("SmokeOptimizer converges on synthetic target and runs 4-point stability check", "[Optimizer]") {
+TEST_CASE("SmokeOptimizer converges on synthetic target and runs 4-point stability check",
+          "[Optimizer]") {
     const Vec3 Origin{0.0f, 0.0f, 0.0f};
     const Vec3 Target{1000.0f, 0.0f, 0.0f}; // base_yaw = 0
     OptimizerConfig Cfg{};

@@ -33,24 +33,13 @@ public:
     }
 };
 
-enum class TrialState {
-    Idle,
-    Reset,
-    Aim,
-    RunHold,
-    Throw,
-    FastForward,
-    WaitDetonate
-};
+enum class TrialState { Idle, Reset, Aim, RunHold, Throw, FastForward, WaitDetonate };
 
 class TrialController {
 public:
     explicit TrialController(IGameBridge& Bridge) noexcept : m_Bridge(Bridge) {}
 
-    void StartSearch(
-        Vec3 Origin,
-        Vec3 Target,
-        Optimizer::OptimizerConfig Config = {}) noexcept;
+    void StartSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
     void Stop() noexcept;
 

@@ -21,10 +21,8 @@ public:
     [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
         return (m_TraceManager != nullptr && m_TraceShapeFn != nullptr) ? this : nullptr;
     }
-    [[nodiscard]] Optimizer::TraceHit TraceHull(
-        Vec3 Start,
-        Vec3 End,
-        float HalfExtent) const noexcept override;
+    [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                                float HalfExtent) const noexcept override;
     [[nodiscard]] void* GetGameEventManager() const noexcept { return m_GameEventManager; }
     [[nodiscard]] void* GetExecuteClientCmdFn() const noexcept { return m_ExecuteClientCmdFn; }
 

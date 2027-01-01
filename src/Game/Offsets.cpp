@@ -49,9 +49,8 @@ struct PatternByte {
 
 } // namespace
 
-std::optional<std::size_t> ScanPattern(
-    std::span<const std::byte> Buffer,
-    std::string_view Pattern) noexcept {
+std::optional<std::size_t> ScanPattern(std::span<const std::byte> Buffer,
+                                       std::string_view Pattern) noexcept {
     try {
         const auto Bytes = ParsePattern(Pattern);
         if (Bytes.empty() || Bytes.size() > Buffer.size()) {

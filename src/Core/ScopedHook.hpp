@@ -60,8 +60,7 @@ public:
         m_Active = false;
     }
 
-    template <typename Fn>
-    [[nodiscard]] Fn GetOriginal() const noexcept {
+    template <typename Fn> [[nodiscard]] Fn GetOriginal() const noexcept {
         return reinterpret_cast<Fn>(m_Original);
     }
 

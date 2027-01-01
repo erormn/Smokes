@@ -12,13 +12,12 @@ namespace {
 
 class FlatFloorTracer final : public IWorldTracer {
 public:
-    [[nodiscard]] TraceHit TraceHull(
-        Vec3 Start,
-        Vec3 End,
-        float HalfExtent) const noexcept override {
+    [[nodiscard]] TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                     float HalfExtent) const noexcept override {
         if (End.Z < HalfExtent) {
             const float Dz = Start.Z - End.Z;
-            const float Frac = (Dz > 1e-5f) ? std::clamp((Start.Z - HalfExtent) / Dz, 0.0f, 1.0f) : 0.0f;
+            const float Frac =
+                (Dz > 1e-5f) ? std::clamp((Start.Z - HalfExtent) / Dz, 0.0f, 1.0f) : 0.0f;
             const Vec3 HitPos{
                 Start.X + (End.X - Start.X) * Frac,
                 Start.Y + (End.Y - Start.Y) * Frac,

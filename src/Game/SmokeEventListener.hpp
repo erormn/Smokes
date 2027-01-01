@@ -39,8 +39,8 @@ public:
         void* AddFn = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerAddListener);
         if (m_Bridge != nullptr) {
             char Buf[160];
-            std::snprintf(
-                Buf, sizeof(Buf), "[Smokes] EventMgr=%p AddFn=%p", GameEventManager, AddFn);
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] EventMgr=%p AddFn=%p", GameEventManager,
+                          AddFn);
             m_Bridge->PrintChat(Buf);
         }
         if (GameEventManager == nullptr || AddFn == nullptr) {
@@ -52,8 +52,8 @@ public:
         const bool OkChat = AddListener(m_EventManager, this, "player_chat", 0) != 0;
         if (m_Bridge != nullptr) {
             char Buf[128];
-            std::snprintf(
-                Buf, sizeof(Buf), "[Smokes] AddListener: smoke=%d chat=%d", OkSmoke ? 1 : 0, OkChat ? 1 : 0);
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] AddListener: smoke=%d chat=%d",
+                          OkSmoke ? 1 : 0, OkChat ? 1 : 0);
             m_Bridge->PrintChat(Buf);
         }
         m_Registered = OkSmoke || OkChat;
@@ -116,19 +116,15 @@ public:
         case Commands::CommandKind::SetTargetCrosshair: {
             m_Target = m_Bridge->GetPlayerPos();
             char Buf[128];
-            std::snprintf(
-                Buf,
-                sizeof(Buf),
-                "[Smokes] Target set to (%.1f, %.1f, %.1f)",
-                m_Target->X,
-                m_Target->Y,
-                m_Target->Z);
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] Target set to (%.1f, %.1f, %.1f)",
+                          m_Target->X, m_Target->Y, m_Target->Z);
             m_Bridge->PrintChat(Buf);
             break;
         }
         case Commands::CommandKind::Find: {
             if (!m_Target.has_value()) {
-                m_Bridge->PrintChat("[Smokes] No target set. Stand at destination and type !target here");
+                m_Bridge->PrintChat(
+                    "[Smokes] No target set. Stand at destination and type !target here");
                 break;
             }
             const Vec3 Origin = m_Bridge->GetPlayerPos();
@@ -152,8 +148,7 @@ public:
                     }
                     const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer);
                     const bool TimedOut = !Landing.has_value();
-                    const double Loss =
-                        TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
+                    const double Loss = TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
                     Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
                     if (Loss + 1.0 < BestSeen) {
                         BestSeen = Loss;
@@ -176,10 +171,12 @@ public:
 
                     // Re-evaluate 4-point +-0.2 deg stability on the refined lineup.
                     int StabPassed = 0;
-                    const Angle StabOffs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
+                    const Angle StabOffs[4] = {
+                        {0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
                     for (const auto& Off : StabOffs) {
                         ThrowSpec P = Refined.Spec;
-                        P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                        P.ViewAngle.Pitch =
+                            std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
                         P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
                         if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
                             L.has_value() && ComputeLoss(*L, *m_Target) <= Cfg.Tolerance * 1.5) {
@@ -190,15 +187,11 @@ public:
 
                     char DoneBuf[192];
                     const Vec3 SimLand = Refined.DetonationPos.value_or(Vec3{});
-                    std::snprintf(
-                        DoneBuf,
-                        sizeof(DoneBuf),
-                        "[Smokes] Simulated %d throws + refine in %lld ms! SimLand=(%.1f, %.1f, %.1f)",
-                        Opt.GetTrialCount(),
-                        static_cast<long long>(Ms),
-                        SimLand.X,
-                        SimLand.Y,
-                        SimLand.Z);
+                    std::snprintf(DoneBuf, sizeof(DoneBuf),
+                                  "[Smokes] Simulated %d throws + refine in %lld ms! "
+                                  "SimLand=(%.1f, %.1f, %.1f)",
+                                  Opt.GetTrialCount(), static_cast<long long>(Ms), SimLand.X,
+                                  SimLand.Y, SimLand.Z);
                     m_Bridge->PrintChat(DoneBuf);
                     m_Bridge->PrintChat(Commands::FormatLineupSummary(Refined, Stab));
                 } else {
@@ -226,13 +219,9 @@ public:
         }
         case Commands::CommandKind::Status: {
             char Buf[160];
-            std::snprintf(
-                Buf,
-                sizeof(Buf),
-                "[Smokes] Active=%s | Trials=%d | Target=%s",
-                m_Controller->IsActive() ? "yes" : "no",
-                m_Controller->GetTrialCount(),
-                m_Target.has_value() ? "set" : "none");
+            std::snprintf(Buf, sizeof(Buf), "[Smokes] Active=%s | Trials=%d | Target=%s",
+                          m_Controller->IsActive() ? "yes" : "no", m_Controller->GetTrialCount(),
+                          m_Target.has_value() ? "set" : "none");
             m_Bridge->PrintChat(Buf);
             break;
         }

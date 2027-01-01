@@ -10,9 +10,8 @@ constexpr double kSqrt3 = 1.7320508075688772935;
 constexpr double kMinNoiseVar = 1e-6;
 } // namespace
 
-double GaussianProcess::ComputeMatern32(
-    const Eigen::VectorXd& A,
-    const Eigen::VectorXd& B) const noexcept {
+double GaussianProcess::ComputeMatern32(const Eigen::VectorXd& A,
+                                        const Eigen::VectorXd& B) const noexcept {
     const double Dist = (A - B).norm();
     const double LengthScale =
         (std::isfinite(m_LengthScale) && m_LengthScale > 1e-6) ? m_LengthScale : 1e-6;
@@ -20,9 +19,8 @@ double GaussianProcess::ComputeMatern32(
     return (1.0 + Scaled) * std::exp(-Scaled);
 }
 
-bool GaussianProcess::Fit(
-    std::span<const Eigen::VectorXd> Samples,
-    std::span<const double> Losses) noexcept {
+bool GaussianProcess::Fit(std::span<const Eigen::VectorXd> Samples,
+                          std::span<const double> Losses) noexcept {
     if (Samples.empty() || Samples.size() != Losses.size()) {
         m_IsFitted = false;
         return false;
@@ -79,8 +77,7 @@ bool GaussianProcess::Fit(
     return true;
 }
 
-std::optional<Prediction> GaussianProcess::Predict(
-    const Eigen::VectorXd& Point) const noexcept {
+std::optional<Prediction> GaussianProcess::Predict(const Eigen::VectorXd& Point) const noexcept {
     if (!m_IsFitted || Point.size() != m_TrainX.rows()) {
         return std::nullopt;
     }
