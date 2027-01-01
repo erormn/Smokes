@@ -2,6 +2,7 @@
 
 #include "Commands/ChatRouter.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -14,6 +15,7 @@ constexpr float kMaxFlightSeconds = 6.0f;
 constexpr int kResetSettleTicks = 36;
 constexpr int kPinPullTicks = 24;
 constexpr int kThrowReleaseTicks = 2;
+constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
 } // namespace
 
 void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
@@ -22,6 +24,7 @@ void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
     m_State = TrialState::Idle;
     m_Target = Target;
     m_IsDemo = false;
+    m_LastSimBest.reset();
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
 
     m_Bridge.ExecuteCommand("sv_cheats 1");
@@ -32,6 +35,31 @@ void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
     m_Bridge.PrintChat("[Smokes] Search started...");
 
     BeginNextTrial();
+}
+
+void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
+                                     Optimizer::OptimizerConfig Config) noexcept {
+    std::scoped_lock Lock(m_Mutex);
+    if (m_Bridge.GetWorldTracer() == nullptr) {
+        return;
+    }
+    m_State = TrialState::Simulating;
+    m_IsDemo = false;
+    m_Target = Target;
+    m_SimConfig = Config;
+    m_SimStage = SimStage::Search;
+    m_SimBestSeen = kTimeoutLoss;
+    m_SimTrialsSinceImprove = 0;
+    m_RefineStep = 2.0f;
+    m_RefineEvals = 0;
+    m_RefineDirIdx = 0;
+    m_RefineImproved = false;
+    m_StabIdx = 0;
+    m_StabPassed = 0;
+    m_SimStartTime = std::chrono::steady_clock::now();
+    m_CurrentSpec.reset();
+    m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
+    m_Bridge.PrintHudChatOnly(" \x01[Smokes] Searching... (\x04!stop\x01 to cancel)");
 }
 
 void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
@@ -106,8 +134,158 @@ void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedO
     BeginNextTrial();
 }
 
+void TrialController::StepSimSearch() noexcept {
+    const auto* Tracer = m_Bridge.GetWorldTracer();
+    if (Tracer == nullptr || !m_Optimizer) {
+        m_State = TrialState::Idle;
+        return;
+    }
+
+    const auto SliceStart = std::chrono::steady_clock::now();
+    constexpr int kRefineMaxEvals = 32;
+
+    while (m_State == TrialState::Simulating) {
+        if (m_SimStage == SimStage::Search) {
+            bool SearchDone = (m_Optimizer->GetPhase() == Optimizer::SearchPhase::Done);
+            if (!SearchDone) {
+                const auto Spec = m_Optimizer->SuggestNext();
+                if (!Spec.has_value()) {
+                    SearchDone = true;
+                } else {
+                    const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer);
+                    const bool TimedOut = !Landing.has_value();
+                    const double Loss = TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, m_Target);
+                    m_Optimizer->Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
+                    if (Loss + 1.0 < m_SimBestSeen) {
+                        m_SimBestSeen = Loss;
+                        m_SimTrialsSinceImprove = 0;
+                    } else {
+                        ++m_SimTrialsSinceImprove;
+                    }
+                    if (m_SimBestSeen <= m_SimConfig.Tolerance ||
+                        (m_Optimizer->GetTrialCount() >= 80 && m_SimTrialsSinceImprove >= 120) ||
+                        m_Optimizer->GetPhase() == Optimizer::SearchPhase::Done) {
+                        SearchDone = true;
+                    }
+                }
+            }
+            if (SearchDone) {
+                const auto Best = m_Optimizer->GetBestResult();
+                if (!Best.has_value() || Best->TimedOut) {
+                    m_State = TrialState::Idle;
+                    m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+                    return;
+                }
+                m_SimRefined = *Best;
+                m_RefineStep = 2.0f;
+                m_RefineEvals = 0;
+                m_RefineDirIdx = 0;
+                m_RefineImproved = false;
+                m_SimStage = SimStage::Refine;
+            }
+        } else if (m_SimStage == SimStage::Refine) {
+            if (m_RefineEvals >= kRefineMaxEvals || m_RefineStep < 0.05f) {
+                m_StabIdx = 0;
+                m_StabPassed = 0;
+                m_SimStage = SimStage::Stability;
+            } else {
+                const Angle Offsets[4] = {
+                    {m_RefineStep, 0.0f},
+                    {-m_RefineStep, 0.0f},
+                    {0.0f, m_RefineStep},
+                    {0.0f, -m_RefineStep},
+                };
+                const auto& Off = Offsets[m_RefineDirIdx];
+                ThrowSpec Cand = m_SimRefined.Spec;
+                Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
+
+                ++m_RefineEvals;
+                if (const auto Landing = Optimizer::SimulateSmoke(Cand, *Tracer);
+                    Landing.has_value()) {
+                    const double Loss = ComputeLoss(*Landing, m_Target);
+                    if (Loss < m_SimRefined.Loss) {
+                        m_SimRefined = TrialResult{Cand, Landing, Loss, false};
+                        m_RefineImproved = true;
+                    }
+                }
+
+                ++m_RefineDirIdx;
+                if (m_RefineDirIdx >= 4) {
+                    if (!m_RefineImproved) {
+                        m_RefineStep *= 0.5f;
+                    }
+                    m_RefineDirIdx = 0;
+                    m_RefineImproved = false;
+                }
+            }
+        } else {
+            if (m_StabIdx >= 4) {
+                FinishSimSearch();
+                return;
+            }
+            const Angle StabOffs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
+            ThrowSpec P = m_SimRefined.Spec;
+            P.ViewAngle.Pitch =
+                std::clamp(P.ViewAngle.Pitch + StabOffs[m_StabIdx].Pitch, -89.0f, 10.0f);
+            P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + StabOffs[m_StabIdx].Yaw);
+            if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
+                L.has_value() && ComputeLoss(*L, m_Target) <= m_SimConfig.Tolerance * 1.5) {
+                ++m_StabPassed;
+            }
+            ++m_StabIdx;
+            if (m_StabIdx >= 4) {
+                FinishSimSearch();
+                return;
+            }
+        }
+
+        if (std::chrono::steady_clock::now() - SliceStart >= kSimTickBudget) {
+            break;
+        }
+    }
+}
+
+void TrialController::FinishSimSearch() noexcept {
+    m_State = TrialState::Idle;
+    if (!m_Optimizer) {
+        return;
+    }
+
+    m_LastSimBest = m_SimRefined;
+    const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - m_SimStartTime)
+                        .count();
+    const Optimizer::StabilityReport Stab{m_StabPassed, 4, m_StabPassed == 4};
+
+    char DoneBuf[192];
+    const Vec3 SimLand = m_SimRefined.DetonationPos.value_or(Vec3{});
+    std::snprintf(DoneBuf, sizeof(DoneBuf),
+                  "[Smokes] Simulated %d throws + refine in %lld ms! "
+                  "SimLand=(%.1f, %.1f, %.1f)",
+                  m_Optimizer->GetTrialCount(), static_cast<long long>(Ms), SimLand.X, SimLand.Y,
+                  SimLand.Z);
+    m_Bridge.PrintConsoleOnly(DoneBuf);
+    m_Bridge.PrintConsoleOnly(Commands::FormatLineupSummary(m_SimRefined, Stab));
+
+    const std::string ModeStr = Commands::FormatThrowMode(m_SimRefined.Spec.Mode);
+    const char* StabColor = Stab.IsStable ? "\x04" : "\x09";
+    const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
+    char HudBuf[256];
+    std::snprintf(HudBuf, sizeof(HudBuf),
+                  " \x01[Smokes] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
+                  "\x04%lldms\x01.",
+                  ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
+                  static_cast<long long>(Ms));
+    m_Bridge.PrintHudChatOnly(HudBuf);
+}
+
 void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept {
     std::scoped_lock Lock(m_Mutex);
+    if (m_State == TrialState::Simulating) {
+        StepSimSearch();
+        return;
+    }
     if (m_State == TrialState::Idle || !m_CurrentSpec.has_value()) {
         return;
     }
@@ -219,6 +397,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         }
         break;
     }
+    case TrialState::Simulating:
     case TrialState::Idle:
         break;
     }
@@ -232,6 +411,10 @@ void TrialController::OnSmokeDetonated(Vec3 Pos) noexcept {
 }
 
 std::optional<TrialResult> TrialController::GetBestResult() const noexcept {
+    std::scoped_lock Lock(m_Mutex);
+    if (m_LastSimBest.has_value()) {
+        return m_LastSimBest;
+    }
     if (!m_Optimizer) {
         return std::nullopt;
     }
@@ -239,6 +422,7 @@ std::optional<TrialResult> TrialController::GetBestResult() const noexcept {
 }
 
 int TrialController::GetTrialCount() const noexcept {
+    std::scoped_lock Lock(m_Mutex);
     if (!m_Optimizer) {
         return 0;
     }

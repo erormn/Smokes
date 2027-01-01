@@ -4,6 +4,7 @@
 #include "Optimizer/GrenadeSim.hpp"
 #include "Optimizer/SmokeOptimizer.hpp"
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,13 +36,14 @@ public:
     }
 };
 
-enum class TrialState { Idle, Reset, Aim, RunHold, Throw, FastForward, WaitDetonate };
+enum class TrialState { Idle, Simulating, Reset, Aim, RunHold, Throw, FastForward, WaitDetonate };
 
 class TrialController {
 public:
     explicit TrialController(IGameBridge& Bridge) noexcept : m_Bridge(Bridge) {}
 
     void StartSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
+    void StartSimSearch(Vec3 Origin, Vec3 Target, Optimizer::OptimizerConfig Config = {}) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
     void Stop() noexcept;
 
@@ -58,12 +60,29 @@ public:
 private:
     void BeginNextTrial() noexcept;
     void FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept;
+    void StepSimSearch() noexcept;
+    void FinishSimSearch() noexcept;
+
+    enum class SimStage { Search, Refine, Stability };
 
     mutable std::mutex m_Mutex;
     IGameBridge& m_Bridge;
     TrialState m_State = TrialState::Idle;
     bool m_IsDemo = false;
     Vec3 m_Target{};
+    Optimizer::OptimizerConfig m_SimConfig{};
+    SimStage m_SimStage = SimStage::Search;
+    double m_SimBestSeen = kTimeoutLoss;
+    int m_SimTrialsSinceImprove = 0;
+    TrialResult m_SimRefined{};
+    float m_RefineStep = 2.0f;
+    int m_RefineEvals = 0;
+    int m_RefineDirIdx = 0;
+    bool m_RefineImproved = false;
+    int m_StabIdx = 0;
+    int m_StabPassed = 0;
+    std::chrono::steady_clock::time_point m_SimStartTime{};
+    std::optional<TrialResult> m_LastSimBest;
     std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
     std::optional<ThrowSpec> m_CurrentSpec;
     int m_StateTicks = 0;

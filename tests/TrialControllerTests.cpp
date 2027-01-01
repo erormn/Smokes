@@ -26,6 +26,11 @@ public:
     void PrintChat(std::string_view Msg) noexcept override { ChatLog.emplace_back(Msg); }
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override { return PlayerPos; }
     [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override { return RaycastPos; }
+    [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
+        return Tracer;
+    }
+
+    const Optimizer::IWorldTracer* Tracer = nullptr;
 
     std::vector<std::string> Commands;
     std::vector<float> Timescales;
@@ -102,4 +107,46 @@ TEST_CASE("TrialController prints no valid smoke when all trials time out", "[Ga
     REQUIRE_FALSE(Controller.IsActive());
     REQUIRE(!Bridge.ChatLog.empty());
     REQUIRE(Bridge.ChatLog.back().find("no valid smoke") != std::string::npos);
+}
+
+TEST_CASE("TrialController runs time-sliced sim search across ticks", "[Game]") {
+    struct FlatFloorTracer final : Optimizer::IWorldTracer {
+        [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                                    float /*HalfExtent*/) const noexcept override {
+            Optimizer::TraceHit Hit{};
+            Hit.EndPos = End;
+            if (Start.Z > 0.0f && End.Z <= 0.0f) {
+                const float Dz = Start.Z - End.Z;
+                const float T = (Dz > 1e-6f) ? (Start.Z / Dz) : 0.0f;
+                Hit.Fraction = std::clamp(T, 0.0f, 1.0f);
+                Hit.EndPos = {Start.X + (End.X - Start.X) * Hit.Fraction,
+                              Start.Y + (End.Y - Start.Y) * Hit.Fraction, 0.0f};
+                Hit.Normal = {0.0f, 0.0f, 1.0f};
+            }
+            return Hit;
+        }
+    };
+
+    FlatFloorTracer Floor;
+    FakeGameBridge Bridge;
+    Bridge.Tracer = &Floor;
+    TrialController Controller(Bridge);
+
+    Optimizer::OptimizerConfig Cfg{};
+    Cfg.Tolerance = 40.0;
+    Cfg.Budget = 120;
+    Controller.StartSimSearch(Vec3{0.0f, 0.0f, 0.0f}, Vec3{600.0f, 0.0f, 0.0f}, Cfg);
+    REQUIRE(Controller.IsActive());
+
+    InputButtons Buttons{};
+    Angle View{};
+    for (int Tick = 0; Tick < 500 && Controller.IsActive(); ++Tick) {
+        Controller.OnTick(Buttons, View, 1.0f / 64.0f);
+    }
+
+    REQUIRE_FALSE(Controller.IsActive());
+    const auto Best = Controller.GetBestResult();
+    REQUIRE(Best.has_value());
+    REQUIRE_FALSE(Best->TimedOut);
+    REQUIRE(Best->Loss < 80.0);
 }

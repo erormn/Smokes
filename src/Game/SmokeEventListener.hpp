@@ -3,9 +3,7 @@
 #include "Commands/ChatRouter.hpp"
 #include "Game/Offsets.hpp"
 #include "Game/TrialController.hpp"
-#include "Optimizer/GrenadeSim.hpp"
 
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -124,81 +122,8 @@ public:
             Cfg.Tolerance = Parsed.Tolerance;
             Cfg.Budget = 600;
 
-            if (const auto* Tracer = m_Bridge->GetWorldTracer(); Tracer != nullptr) {
-                const auto T0 = std::chrono::steady_clock::now();
-                Optimizer::SmokeOptimizer Opt(Origin, *m_Target, Cfg);
-                double BestSeen = kTimeoutLoss;
-                int TrialsSinceImprove = 0;
-                while (Opt.GetPhase() != Optimizer::SearchPhase::Done) {
-                    const auto Spec = Opt.SuggestNext();
-                    if (!Spec.has_value()) {
-                        break;
-                    }
-                    const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer);
-                    const bool TimedOut = !Landing.has_value();
-                    const double Loss = TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, *m_Target);
-                    Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
-                    if (Loss + 1.0 < BestSeen) {
-                        BestSeen = Loss;
-                        TrialsSinceImprove = 0;
-                    } else {
-                        ++TrialsSinceImprove;
-                    }
-                    if (BestSeen <= Cfg.Tolerance ||
-                        (Opt.GetTrialCount() >= 80 && TrialsSinceImprove >= 120)) {
-                        break;
-                    }
-                }
-                if (const auto Best = Opt.GetBestResult(); Best.has_value() && !Best->TimedOut) {
-                    const TrialResult Refined =
-                        Optimizer::RefineLineup(*Best, *m_Target, *Tracer, 32);
-                    m_LastSimBest = Refined;
-                    const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                        std::chrono::steady_clock::now() - T0)
-                                        .count();
-
-                    // Re-evaluate 4-point +-0.2 deg stability on the refined lineup.
-                    int StabPassed = 0;
-                    const Angle StabOffs[4] = {
-                        {0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
-                    for (const auto& Off : StabOffs) {
-                        ThrowSpec P = Refined.Spec;
-                        P.ViewAngle.Pitch =
-                            std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
-                        P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
-                        if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
-                            L.has_value() && ComputeLoss(*L, *m_Target) <= Cfg.Tolerance * 1.5) {
-                            ++StabPassed;
-                        }
-                    }
-                    const Optimizer::StabilityReport Stab{StabPassed, 4, StabPassed == 4};
-
-                    char DoneBuf[192];
-                    const Vec3 SimLand = Refined.DetonationPos.value_or(Vec3{});
-                    std::snprintf(DoneBuf, sizeof(DoneBuf),
-                                  "[Smokes] Simulated %d throws + refine in %lld ms! "
-                                  "SimLand=(%.1f, %.1f, %.1f)",
-                                  Opt.GetTrialCount(), static_cast<long long>(Ms), SimLand.X,
-                                  SimLand.Y, SimLand.Z);
-                    // Full debug output in devconsole only.
-                    m_Bridge->PrintConsoleOnly(DoneBuf);
-                    m_Bridge->PrintConsoleOnly(Commands::FormatLineupSummary(Refined, Stab));
-
-                    // Clean, color-coded summary in HUD chat.
-                    const std::string ModeStr = Commands::FormatThrowMode(Refined.Spec.Mode);
-                    const char* StabColor = Stab.IsStable ? "\x04" : "\x09";
-                    const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
-                    char HudBuf[256];
-                    std::snprintf(
-                        HudBuf, sizeof(HudBuf),
-                        " \x01[Smokes] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
-                        "\x04%lldms\x01.",
-                        ModeStr.c_str(), Refined.Loss, StabColor, Stab.Passed, StabLabel,
-                        static_cast<long long>(Ms));
-                    m_Bridge->PrintHudChatOnly(HudBuf);
-                } else {
-                    m_Bridge->PrintChat("[Smokes] No valid smoke found in simulation.");
-                }
+            if (m_Bridge->GetWorldTracer() != nullptr) {
+                m_Controller->StartSimSearch(Origin, *m_Target, Cfg);
                 break;
             }
 
@@ -210,8 +135,7 @@ public:
             m_Bridge->PrintChat("[Smokes] Search stopped.");
             break;
         case Commands::CommandKind::Demo: {
-            const auto Best =
-                m_LastSimBest.has_value() ? m_LastSimBest : m_Controller->GetBestResult();
+            const auto Best = m_Controller->GetBestResult();
             if (!Best.has_value() || Best->TimedOut) {
                 m_Bridge->PrintChat("[Smokes] No valid lineup to demo yet.");
                 break;
@@ -242,7 +166,6 @@ private:
     void* m_EventManager = nullptr;
     bool m_Registered = false;
     std::optional<Vec3> m_Target{};
-    std::optional<TrialResult> m_LastSimBest{};
 };
 
 } // namespace Smokes::Game
