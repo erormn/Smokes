@@ -2,7 +2,7 @@
 """
 Extracts Rubikon collision geometry (meshes + convex hulls) from a CS2 map .vpk
 (maps/<map>/world_physics.vmdl_c -> PHYS KV3 v5 block) and builds a .s2mg file
-via SmokesMapBuilder.exe.
+via SmokeFishMapBuilder.exe.
 """
 
 import os
@@ -406,13 +406,13 @@ def extract_triangles_from_phys(root: dict):
 
 def main():
     if len(sys.argv) < 3:
-        print("Usage: ExportMap.py <map.vpk> <output.s2mg> [SmokesMapBuilder.exe]")
+        print("Usage: ExportMap.py <map.vpk> <output.s2mg> [SmokeFishMapBuilder.exe]")
         sys.exit(1)
 
     vpk_path = sys.argv[1]
     out_s2mg = sys.argv[2]
     builder = sys.argv[3] if len(sys.argv) >= 4 else os.path.join(
-        os.path.dirname(__file__), "..", "..", "build", "x64-debug", "Debug", "SmokesMapBuilder.exe"
+        os.path.dirname(__file__), "..", "..", "build", "x64-debug", "Debug", "SmokeFishMapBuilder.exe"
     )
 
     phys = extract_phys_block_from_vpk(vpk_path)

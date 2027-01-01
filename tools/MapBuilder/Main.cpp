@@ -8,7 +8,7 @@
 
 int main(int Argc, char** Argv) {
     if (Argc != 3) {
-        std::cerr << "Usage: SmokesMapBuilder <input.s2mg_raw> <output.s2mg>\n";
+        std::cerr << "Usage: SmokeFishMapBuilder <input.s2mg_raw> <output.s2mg>\n";
         return 1;
     }
 

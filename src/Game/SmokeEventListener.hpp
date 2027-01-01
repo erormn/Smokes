@@ -93,7 +93,7 @@ public:
     void HandleChatMessage(std::string_view Text) noexcept {
         const auto Parsed = Commands::ParseChatCommand(Text);
         if (!Parsed.Error.empty()) {
-            m_Bridge->PrintChat(std::string("[Smokes] ") + Parsed.Error);
+            m_Bridge->PrintChat(std::string("[SmokeFish] ") + Parsed.Error);
             return;
         }
 
@@ -102,7 +102,7 @@ public:
         case Commands::CommandKind::SetTargetCrosshair: {
             m_Target = m_Bridge->GetPlayerPos();
             char Buf[128];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] Target set to (%.1f, %.1f, %.1f).",
+            std::snprintf(Buf, sizeof(Buf), "[SmokeFish] Target set to (%.1f, %.1f, %.1f).",
                           m_Target->X, m_Target->Y, m_Target->Z);
             m_Bridge->PrintChat(Buf);
             break;
@@ -113,7 +113,7 @@ public:
                 m_TargetRadius = Radius;
                 char Buf[128];
                 std::snprintf(Buf, sizeof(Buf),
-                              "[Smokes] Destination set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
+                              "[SmokeFish] Destination set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
                               Pos.Y, Pos.Z, static_cast<double>(Radius));
                 m_Bridge->PrintChat(Buf);
             });
@@ -125,7 +125,7 @@ public:
                 m_OriginRadius = Radius;
                 char Buf[128];
                 std::snprintf(Buf, sizeof(Buf),
-                              "[Smokes] Throw zone set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
+                              "[SmokeFish] Throw zone set to (%.1f, %.1f, %.1f) [r=%.0fu].", Pos.X,
                               Pos.Y, Pos.Z, static_cast<double>(Radius));
                 m_Bridge->PrintChat(Buf);
             });
@@ -134,13 +134,13 @@ public:
         case Commands::CommandKind::Search: {
             if (!m_Target.has_value()) {
                 m_Bridge->PrintChat(
-                    "[Smokes] No target set. Press F2 (!pick) or type !target here");
+                    "[SmokeFish] No target set. Press F2 (!pick) or type !target here");
                 break;
             }
             const Vec3 Origin =
                 m_OriginOverride.has_value() ? *m_OriginOverride : m_Bridge->GetPlayerPos();
             if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
-                m_Bridge->PrintChat("[Smokes] Refusing !search: player origin read as (0,0,0).");
+                m_Bridge->PrintChat("[SmokeFish] Refusing !search: player origin read as (0,0,0).");
                 break;
             }
             Optimizer::OptimizerConfig Cfg{};
@@ -163,12 +163,12 @@ public:
         }
         case Commands::CommandKind::Stop:
             m_Controller->Stop();
-            m_Bridge->PrintChat("[Smokes] Search stopped.");
+            m_Bridge->PrintChat("[SmokeFish] Search stopped.");
             break;
         case Commands::CommandKind::Demo: {
             const auto Best = m_Controller->GetBestResult();
             if (!Best.has_value() || Best->TimedOut) {
-                m_Bridge->PrintChat("[Smokes] No valid lineup yet.");
+                m_Bridge->PrintChat("[SmokeFish] No valid lineup yet.");
                 break;
             }
             m_Controller->StartDemo(Best->Spec);
@@ -176,14 +176,14 @@ public:
         }
         case Commands::CommandKind::Status: {
             char Buf[160];
-            std::snprintf(Buf, sizeof(Buf), "[Smokes] Active=%s | Trials=%d | Target=%s",
+            std::snprintf(Buf, sizeof(Buf), "[SmokeFish] Active=%s | Trials=%d | Target=%s",
                           m_Controller->IsActive() ? "yes" : "no", m_Controller->GetTrialCount(),
                           m_Target.has_value() ? "set" : "none");
             m_Bridge->PrintChat(Buf);
             break;
         }
         case Commands::CommandKind::Help:
-            m_Bridge->PrintChat("[Smokes] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
+            m_Bridge->PrintChat("[SmokeFish] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
                                 "!search [ndepth] | !go | !stop | END=unload");
             break;
         case Commands::CommandKind::None:

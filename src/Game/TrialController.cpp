@@ -170,7 +170,7 @@ void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
     m_Bridge.ExecuteCommand("mp_ignore_round_win_conditions 1");
     m_Bridge.ExecuteCommand("give weapon_smokegrenade");
     m_Bridge.ExecuteCommand("slot8");
-    m_Bridge.PrintChat("[Smokes] Search started...");
+    m_Bridge.PrintChat("[SmokeFish] Search started...");
 
     BeginNextTrial();
 }
@@ -232,14 +232,14 @@ void TrialController::StartSimSearch(Vec3 Origin, Vec3 Target,
                 Optimizer::RunParallelSearch(Origin, Target, *OfflineTracer, BgCfg, m_BgCancel);
             m_BgDone.store(true, std::memory_order_release);
         });
-        m_Bridge.PrintHudChatOnly(" \x01[Smokes] Simulating world (\x04!stop\x01 to cancel).");
+        m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] Simulating world (\x04!stop\x01 to cancel).");
         return;
     }
 
     m_State = TrialState::Simulating;
     m_SimStage = SimStage::Search;
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
-    m_Bridge.PrintHudChatOnly(" \x01[Smokes] Simulating world (\x04!stop\x01 to cancel).");
+    m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] Simulating world (\x04!stop\x01 to cancel).");
 }
 
 void TrialController::OnPickScroll(int WheelNotches) noexcept {
@@ -268,7 +268,7 @@ void TrialController::ToggleTargetPick(PickKind Kind,
         m_State = TrialState::Idle;
         m_IsPicking.store(false, std::memory_order_release);
         m_OnTargetPicked = nullptr;
-        m_Bridge.PrintHudChatOnly(" \x01[Smokes] Picker \x09"
+        m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] Picker \x09"
                                   "cancelled\x01.");
         return;
     }
@@ -283,12 +283,12 @@ void TrialController::ToggleTargetPick(PickKind Kind,
     m_PickRmbWasDown = (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
     m_Bridge.ExecuteCommand("sv_cheats 1");
     if (Kind == PickKind::Target) {
-        m_Bridge.PrintHudChatOnly(" \x01[Smokes] \x02"
+        m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02"
                                   "Destination\x01 picker: \x04LMB\x01=set, \x04Scroll\x01=size "
                                   "(max 144u), \x09RMB/F2\x01=cancel.");
     } else {
         m_Bridge.PrintHudChatOnly(
-            " \x01[Smokes] \x0BThrow Zone\x01 picker: \x04LMB\x01=set, \x04Scroll\x01=size, "
+            " \x01[SmokeFish] \x0BThrow Zone\x01 picker: \x04LMB\x01=set, \x04Scroll\x01=size, "
             "\x09RMB/F3\x01=cancel.");
     }
 }
@@ -335,7 +335,7 @@ void TrialController::BeginNextTrial() noexcept {
             m_Bridge.PrintChat(
                 Commands::FormatLineupSummary(*Best, m_Optimizer->GetStabilityReport()));
         } else {
-            m_Bridge.PrintChat("[Smokes] Search finished with no valid smoke.");
+            m_Bridge.PrintChat("[SmokeFish] Search finished with no valid smoke.");
         }
         m_State = TrialState::Idle;
         m_IsDemo = false;
@@ -384,7 +384,7 @@ void TrialController::StepSimSearch() noexcept {
             if (m_VerifyIdx >= m_BgCandidates.size()) {
                 if (m_SimRefined.TimedOut || !m_SimRefined.DetonationPos.has_value()) {
                     m_State = TrialState::Idle;
-                    m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+                    m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
                     return;
                 }
                 m_RefineStep = 2.0f;
@@ -431,7 +431,7 @@ void TrialController::StepSimSearch() noexcept {
                 const auto Best = m_Optimizer->GetBestResult();
                 if (!Best.has_value() || Best->TimedOut) {
                     m_State = TrialState::Idle;
-                    m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+                    m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
                     return;
                 }
                 m_SimRefined = *Best;
@@ -554,13 +554,13 @@ void TrialController::FinishSimSearch() noexcept {
     const Vec3 SimLand = m_SimRefined.DetonationPos.value_or(Vec3{});
     if (m_BgSpotsSearched > 0) {
         std::snprintf(DoneBuf, sizeof(DoneBuf),
-                      "[Smokes] Simulated %d throws (%d spots) + live verify/refine in %lld ms! "
+                      "[SmokeFish] Simulated %d throws (%d spots) + live verify/refine in %lld ms! "
                       "SimLand=(%.1f, %.1f, %.1f)",
                       Trials, m_BgSpotsSearched, static_cast<long long>(Ms), SimLand.X, SimLand.Y,
                       SimLand.Z);
     } else {
         std::snprintf(DoneBuf, sizeof(DoneBuf),
-                      "[Smokes] Simulated %d throws + refine in %lld ms! "
+                      "[SmokeFish] Simulated %d throws + refine in %lld ms! "
                       "SimLand=(%.1f, %.1f, %.1f)",
                       Trials, static_cast<long long>(Ms), SimLand.X, SimLand.Y, SimLand.Z);
     }
@@ -572,7 +572,7 @@ void TrialController::FinishSimSearch() noexcept {
     const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
     char HudBuf[256];
     std::snprintf(HudBuf, sizeof(HudBuf),
-                  " \x01[Smokes] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
+                  " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
                   "\x04%lldms\x01.",
                   ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
                   static_cast<long long>(Ms));
@@ -620,7 +620,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
                         .time_since_epoch()
                         .count();
                 m_PickSwallowUntilNs.store(UntilNs, std::memory_order_release);
-                m_Bridge.PrintHudChatOnly(" \x01[Smokes] Picker \x09"
+                m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] Picker \x09"
                                           "cancelled\x01.");
             }
             m_PickLmbWasDown = LmbDown;
@@ -649,7 +649,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         m_BgCandidates = std::move(m_BgResult.TopCandidates);
         if (m_BgCandidates.empty()) {
             m_State = TrialState::Idle;
-            m_Bridge.PrintChat("[Smokes] No valid smoke found in simulation.");
+            m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
             return;
         }
         m_VerifyIdx = 0;

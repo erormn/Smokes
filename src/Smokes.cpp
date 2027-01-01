@@ -105,7 +105,8 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     auto* Module = static_cast<HMODULE>(ModuleParam);
 
     if (!Core::IsSafeEnvironment()) {
-        ::OutputDebugStringA("[Smokes] Refusing to load: -insecure launch parameter not found.\n");
+        ::OutputDebugStringA(
+            "[SmokeFish] Refusing to load: -insecure launch parameter not found.\n");
         ::FreeLibraryAndExitThread(Module, 0);
     }
 
@@ -143,13 +144,14 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
                                 std::chrono::steady_clock::now() - LoadStart)
                                 .count();
 
-        constexpr std::string_view kAsciiBanner = "\n"
-                                                  " _____                 _\n"
-                                                  "/  ___|               | |\n"
-                                                  "\\ `--. _ __ ___   ___ | | _____  ___\n"
-                                                  " `--. \\ '_ ` _ \\ / _ \\| |/ / _ \\/ __|\n"
-                                                  "/\\__/ / | | | | | (_) |   <  __/\\__ \\\n"
-                                                  "\\____/|_| |_| |_|\\___/|_|\\_\\___||___/";
+        constexpr std::string_view kAsciiBanner =
+            "\n"
+            " _____                 _        ______ _     _\n"
+            "/  ___|               | |       |  ___(_)   | |\n"
+            "\\ `--. _ __ ___   ___ | | _____ | |_   _ ___| |__\n"
+            " `--. \\ '_ ` _ \\ / _ \\| |/ / _ \\|  _| | / __| '_ \\\n"
+            "/\\__/ / | | | | | (_) |   <  __/| |   | \\__ \\ | | |\n"
+            "\\____/|_| |_| |_|\\___/|_|\\_\\___|\\_|   |_|___/_| |_|";
         Bridge.PrintConsoleColored(220, 225, 235, kAsciiBanner);
 
         char LoadedBuf[280];
@@ -162,7 +164,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         Bridge.PrintConsoleColored(80, 220, 100, LoadedBuf);
         char ChatLoadedBuf[160];
         std::snprintf(ChatLoadedBuf, sizeof(ChatLoadedBuf),
-                      " \x01[Smokes] Loaded in \x04%lldms!\x01 (Ver=%s | !help | END to unload)",
+                      " \x01[SmokeFish] Loaded in \x04%lldms!\x01 (Ver=%s | !help | END to unload)",
                       static_cast<long long>(LoadMs), VerStr.c_str());
         Bridge.PrintHudChatOnly(ChatLoadedBuf);
 
@@ -177,14 +179,14 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
             char WarnBuf[384];
             std::snprintf(
                 WarnBuf, sizeof(WarnBuf),
-                "Counter-Strike 2 has updated since this build of Smokes was released.\n\n"
+                "Counter-Strike 2 has updated since this build of SmokeFish was released.\n\n"
                 "Detected CS2 version: %s\n"
                 "Supported version: %.*s\n\n"
                 "Some features may not work or could crash the game. "
-                "Update Smokes or press END to unload.",
+                "Update SmokeFish or press END to unload.",
                 ClientVer->c_str(), static_cast<int>(Core::kExpectedClientVersion.size()),
                 Core::kExpectedClientVersion.data());
-            ::MessageBoxA(nullptr, WarnBuf, "Smokes - CS2 Update Detected",
+            ::MessageBoxA(nullptr, WarnBuf, "SmokeFish - CS2 Update Detected",
                           MB_OK | MB_ICONWARNING | MB_TOPMOST);
         }
 
@@ -206,7 +208,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();
-        Bridge.PrintChat("[Smokes] Unloaded cleanly.");
+        Bridge.PrintChat("[SmokeFish] Unloaded cleanly.");
         Bridge.Shutdown();
     }
 

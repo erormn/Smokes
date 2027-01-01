@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Smokes VERSION 0.1.0 LANGUAGES C CXX)
+project(SmokeFish VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,25 +68,25 @@ add_library(SmokesCore STATIC
 target_include_directories(SmokesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
 
-add_library(Smokes SHARED
+add_library(SmokeFish SHARED
     src/Smokes.cpp
 )
-target_link_libraries(Smokes PRIVATE SmokesCore)
+target_link_libraries(SmokeFish PRIVATE SmokesCore)
 
-add_executable(SmokesInjector
+add_executable(SmokeFishInjector
     tools/Injector/Main.cpp
 )
-target_link_libraries(SmokesInjector PRIVATE SmokesCore)
+target_link_libraries(SmokeFishInjector PRIVATE SmokesCore)
 
-add_executable(SmokesMapBuilder
+add_executable(SmokeFishMapBuilder
     tools/MapBuilder/Main.cpp
 )
-target_link_libraries(SmokesMapBuilder PRIVATE SmokesCore)
+target_link_libraries(SmokeFishMapBuilder PRIVATE SmokesCore)
 
-add_executable(SmokesCalibrateSim
+add_executable(SmokeFishCalibrateSim
     tools/CalibrateSim/Main.cpp
 )
-target_link_libraries(SmokesCalibrateSim PRIVATE SmokesCore)
+target_link_libraries(SmokeFishCalibrateSim PRIVATE SmokesCore)
 
 if(SMOKES_BUILD_TESTS)
     enable_testing()
@@ -98,7 +98,7 @@ if(SMOKES_BUILD_TESTS)
     )
     FetchContent_MakeAvailable(Catch2)
 
-    add_executable(SmokesTests
+    add_executable(SmokeFishTests
         tests/TypesTests.cpp
         tests/GaussianProcessTests.cpp
         tests/GrenadeSimTests.cpp
@@ -109,8 +109,8 @@ if(SMOKES_BUILD_TESTS)
         tests/CoreAndScannerTests.cpp
         tests/TrialControllerTests.cpp
     )
-    target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
+    target_link_libraries(SmokeFishTests PRIVATE SmokesCore Catch2::Catch2WithMain)
     include(CTest)
     include(Catch)
-    catch_discover_tests(SmokesTests)
+    catch_discover_tests(SmokeFishTests)
 endif()

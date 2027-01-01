@@ -8,13 +8,13 @@
 
 <br />
 <a href="https://github.com/erormn/Smokes">
-  <img src="docs/images/smoke-icon.svg" alt="Smokes HUD Icon" width="88" height="88">
+  <img src="docs/images/smoke-icon.svg" alt="SmokeFish HUD Icon" width="88" height="88">
 </a>
 
-<h3 align="center">Smokes</h3>
+<h3 align="center">SmokeFish</h3>
 
 <p align="center">
-  Smoke Lineup finder for Counter-Strike 2.
+  High-accuracy smoke lineup engine for Counter-Strike 2.
   <br />
   <br />
   <a href="#getting-started">Getting Started</a>
@@ -39,11 +39,11 @@
 
 ## About
 
-Smokes finds CS2 smoke lineups from your standing spot to any target in tens of milliseconds.
+SmokeFish finds CS2 smoke lineups from your throw zone to any target in-memory with zero FPS lag.
 
-Instead of throwing grenades in real time, the DLL traces trajectories in memory through CS2's `CGameTraceManager::TraceShape` (or offline `.s2mg` BVH geometry). A Matérn-3/2 Gaussian Process with Expected Improvement searches static throw modes (`Stand` and `Jump` with `LMB`, `LMB+RMB`, and `RMB`), polishes the best candidate with coordinate refinement, and checks four `±0.2°` angle offsets for stability.
+Instead of throwing grenades in real time, SmokeFish searches across walkable stand spots off-thread on prebuilt `.s2mg` Rubikon BVH geometry (with live `CGameTraceManager::TraceShape` verification and fallback). A standardized Matérn-3/2 Gaussian Process with Expected Improvement searches distance-prioritized throw modes, polishes the best candidate with stability-centered refinement, and checks four `±0.2°` angle offsets.
 
-Physics constants are fitted offline against real CS2 Dust2 lineups using extracted Rubikon collision meshes from `world_physics.vmdl_c`. Both `Smokes.dll` and `SmokesInjector.exe` check for `-insecure` on `cs2.exe` and refuse to load without it.
+Physics constants are fitted offline against real CS2 Dust2 lineups using extracted Rubikon collision meshes from `world_physics.vmdl_c`. Both `SmokeFish.dll` and `SmokeFishInjector.exe` check for `-insecure` on `cs2.exe` and refuse to load without it.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -62,6 +62,12 @@ Physics constants are fitted offline against real CS2 Dust2 lineups using extrac
 You need Windows 10/11 x64, Visual Studio 2022, CMake 3.25+, and CS2 launched with `-insecure` on an offline server (`sv_cheats 1`).
 
 ```powershell
+cmake --preset x64-release
+cmake --build --preset x64-release
+```
+
+For unit tests:
+```powershell
 cmake --preset x64-debug
 cmake --build --preset x64-debug
 ctest --preset x64-debug --output-on-failure
@@ -74,14 +80,15 @@ ctest --preset x64-debug --output-on-failure
 1. Start CS2 with `-insecure` and load a map (`map de_dust2`).
 2. Inject the DLL:
    ```powershell
-   .\build\x64-debug\Debug\SmokesInjector.exe .\build\x64-debug\Debug\Smokes.dll
+   .\build\x64-release\Release\SmokeFishInjector.exe .\build\x64-release\Release\SmokeFish.dll
    ```
-3. Run commands in game chat:
-   - `!target here` sets the smoke destination to your position.
-   - `!find [tolerance]` searches static lineups from where you stand (default `25u`, stops early on hit or stall).
-   - `!demo` teleports and aims you at the best lineup (`setpos_exact` and `setang`) so you can throw and verify it.
-   - `!status` and `!stop` check or stop the controller.
-   - Press `END` to unload `Smokes.dll`.
+3. Pick zones & run commands in game chat:
+   - `F2` / `!pick` opens the **Red** destination zone picker (scroll to resize up to `144u` smoke radius, `LMB` to set, `RMB` to cancel).
+   - `F3` / `!pick origin` opens the **Blue** throw-zone picker (scroll to resize up to `320u`, `LMB` to set).
+   - `!search [ndepth]` runs multi-threaded `.s2mg` + live `TraceShape` search (default depth `2`; `3+` unlocks wider yaw and `W+Jump`/`Run+Jump`).
+   - `!go` teleports and aims you at the best lineup (`setpos` and `setang`) so you can throw and verify it.
+   - `!status` and `!stop` check or cancel an active search.
+   - Press `END` to unload `SmokeFish.dll`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

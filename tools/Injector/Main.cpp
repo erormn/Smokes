@@ -75,17 +75,17 @@ constexpr ULONG kProcessCommandLineInformation = 60;
 } // namespace
 
 int wmain(int Argc, wchar_t* Argv[]) {
-    const std::filesystem::path DllPath =
-        (Argc >= 2) ? std::filesystem::absolute(Argv[1]) : std::filesystem::absolute("Smokes.dll");
+    const std::filesystem::path DllPath = (Argc >= 2) ? std::filesystem::absolute(Argv[1])
+                                                      : std::filesystem::absolute("SmokeFish.dll");
 
     if (!std::filesystem::exists(DllPath)) {
-        std::fprintf(stderr, "[SmokesInjector] DLL not found: %s\n", DllPath.string().c_str());
+        std::fprintf(stderr, "[SmokeFishInjector] DLL not found: %s\n", DllPath.string().c_str());
         return 1;
     }
 
     const DWORD Pid = FindProcessId(L"cs2.exe");
     if (Pid == 0) {
-        std::fprintf(stderr, "[SmokesInjector] cs2.exe not running (launch with -insecure).\n");
+        std::fprintf(stderr, "[SmokeFishInjector] cs2.exe not running (launch with -insecure).\n");
         return 1;
     }
 
@@ -93,7 +93,7 @@ int wmain(int Argc, wchar_t* Argv[]) {
                                     PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
                                 FALSE, Pid);
     if (Proc == nullptr) {
-        std::fprintf(stderr, "[SmokesInjector] Failed to open cs2.exe (error %lu).\n",
+        std::fprintf(stderr, "[SmokeFishInjector] Failed to open cs2.exe (error %lu).\n",
                      ::GetLastError());
         return 1;
     }
@@ -102,7 +102,7 @@ int wmain(int Argc, wchar_t* Argv[]) {
     if (!CmdLine.has_value() || !Smokes::Core::HasInsecureFlag(*CmdLine)) {
         std::fprintf(
             stderr,
-            "[SmokesInjector] Refusing to inject: cs2.exe was not launched with -insecure.\n");
+            "[SmokeFishInjector] Refusing to inject: cs2.exe was not launched with -insecure.\n");
         ::CloseHandle(Proc);
         return 1;
     }
@@ -135,7 +135,7 @@ int wmain(int Argc, wchar_t* Argv[]) {
 
     HANDLE Thread = ::CreateRemoteThread(Proc, nullptr, 0, LoadLib, RemoteMem, 0, nullptr);
     if (Thread == nullptr) {
-        std::fprintf(stderr, "[SmokesInjector] CreateRemoteThread failed (error %lu).\n",
+        std::fprintf(stderr, "[SmokeFishInjector] CreateRemoteThread failed (error %lu).\n",
                      ::GetLastError());
         ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
         ::CloseHandle(Proc);
@@ -148,7 +148,7 @@ int wmain(int Argc, wchar_t* Argv[]) {
         ::VirtualFreeEx(Proc, RemoteMem, 0, MEM_RELEASE);
     }
     ::CloseHandle(Proc);
-    std::printf("[SmokesInjector] Injected %s into cs2.exe (PID %lu).\n", DllPath.string().c_str(),
-                Pid);
+    std::printf("[SmokeFishInjector] Injected %s into cs2.exe (PID %lu).\n",
+                DllPath.string().c_str(), Pid);
     return 0;
 }
