@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.25)
+project(Smokes VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(SMOKES_BUILD_TESTS "Build Catch2 unit tests" ON)
+option(SMOKES_USE_MKL "Enable Intel MKL BLAS backend for Eigen" OFF)
+
+include(FetchContent)
+
+FetchContent_Declare(
+    eigen
+    GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
+    GIT_TAG 3.4.0
+    GIT_SHALLOW TRUE
+)
+set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(eigen)
+
+FetchContent_Declare(
+    minhook
+    GIT_REPOSITORY https://github.com/TsudaKageyu/minhook.git
+    GIT_TAG v1.3.3
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(minhook)
+
+add_library(SmokesWarnings INTERFACE)
+if(MSVC)
+    target_compile_options(SmokesWarnings INTERFACE /W4 /WX /permissive- /arch:AVX2 /Zc:__cplusplus)
+else()
+    target_compile_options(SmokesWarnings INTERFACE -Wall -Wextra -Werror -mavx2)
+endif()
+
+if(SMOKES_USE_MKL)
+    find_package(MKL CONFIG REQUIRED)
+    target_compile_definitions(SmokesWarnings INTERFACE EIGEN_USE_MKL_ALL)
+    target_link_libraries(SmokesWarnings INTERFACE MKL::MKL)
+endif()
+
+add_library(SmokesCore INTERFACE)
+target_include_directories(SmokesCore INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(SmokesCore INTERFACE Eigen3::Eigen SmokesWarnings)
+
+if(SMOKES_BUILD_TESTS)
+    enable_testing()
+    FetchContent_Declare(
+        Catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG v3.7.1
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(Catch2)
+
+    add_executable(SmokesTests
+        tests/TypesTests.cpp
+    )
+    target_link_libraries(SmokesTests PRIVATE SmokesCore Catch2::Catch2WithMain)
+    include(CTest)
+    include(Catch)
+    catch_discover_tests(SmokesTests)
+endif()
