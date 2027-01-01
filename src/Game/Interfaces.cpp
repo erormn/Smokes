@@ -31,7 +31,11 @@ using CreateInterfaceFn = void* (*)(const char* Name, int* ReturnCode);
 
 bool Cs2GameBridge::Initialize() noexcept {
     m_EngineClient = ResolveInterface(L"engine2.dll", "Source2EngineToClient001");
-    m_GameEventManager = ResolveInterface(L"engine2.dll", "GAMEEVENTSMANAGER002");
+    m_ClientBase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"client.dll"));
+    if (m_ClientBase != 0) {
+        m_GameEventManager =
+            *reinterpret_cast<void**>(m_ClientBase + PatternTable::kGameEventManagerRva);
+    }
     m_ExecuteClientCmdFn = FindModulePattern(L"engine2.dll", PatternTable::kExecuteClientCmd);
     if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
         auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
@@ -42,7 +46,6 @@ bool Cs2GameBridge::Initialize() noexcept {
     if (HMODULE Tier0 = ::GetModuleHandleW(L"tier0.dll"); Tier0 != nullptr) {
         m_Tier0MsgFn = reinterpret_cast<void*>(::GetProcAddress(Tier0, "Msg"));
     }
-    m_ClientBase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"client.dll"));
     m_Initialized = (m_EngineClient != nullptr && m_ExecuteClientCmdFn != nullptr);
     return m_Initialized;
 }

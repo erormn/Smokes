@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Commands/ChatRouter.hpp"
+#include "Game/Offsets.hpp"
 #include "Game/TrialController.hpp"
 
 #include <cstdio>
@@ -35,15 +36,15 @@ public:
             return false;
         }
         m_EventManager = GameEventManager;
-        // Source2 IGameEventManager2::AddListener is at vtable index 3.
-        using AddListenerFn = bool(__fastcall*)(void*, IGameEventListener2*, const char*, bool);
-        auto** VTable = *reinterpret_cast<void***>(m_EventManager);
-        if (VTable == nullptr || VTable[3] == nullptr) {
+        using AddListenerFn =
+            std::int64_t(__fastcall*)(void*, IGameEventListener2*, const char*, unsigned char);
+        void* AddFn = FindModulePattern(L"client.dll", PatternTable::kGameEventManagerAddListener);
+        if (AddFn == nullptr) {
             return false;
         }
-        auto* AddListener = reinterpret_cast<AddListenerFn>(VTable[3]);
-        const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", false);
-        const bool OkChat = AddListener(m_EventManager, this, "player_chat", false);
+        auto* AddListener = reinterpret_cast<AddListenerFn>(AddFn);
+        const bool OkSmoke = AddListener(m_EventManager, this, "smokegrenade_detonate", 0) != 0;
+        const bool OkChat = AddListener(m_EventManager, this, "player_chat", 0) != 0;
         m_Registered = OkSmoke || OkChat;
         return m_Registered;
     }
