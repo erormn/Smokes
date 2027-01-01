@@ -19,9 +19,37 @@ namespace {
 std::atomic<Game::SmokeEventListener*> g_ChatListener{nullptr};
 std::atomic<Game::TrialController*> g_Controller{nullptr};
 Core::ScopedHook g_ExecCmdHook;
+Core::ScopedHook g_RawInputHook;
 
 using ExecuteClientCmdFn = void(__fastcall*)(void*, unsigned int, const char*, char, std::int64_t,
                                              std::int64_t);
+using GetRawInputBufferFn = UINT(WINAPI*)(PRAWINPUT, PUINT, UINT);
+
+UINT WINAPI GetRawInputBufferDetour(PRAWINPUT Data, PUINT Size, UINT SizeHeader) noexcept {
+    const UINT Count =
+        g_RawInputHook.IsActive()
+            ? g_RawInputHook.GetOriginal<GetRawInputBufferFn>()(Data, Size, SizeHeader)
+            : static_cast<UINT>(-1);
+    if (Data != nullptr && Count > 0 && Count != static_cast<UINT>(-1)) {
+        if (auto* Ctrl = g_Controller.load(std::memory_order_acquire);
+            Ctrl != nullptr && Ctrl->ShouldSwallowAttack()) {
+            constexpr USHORT kMouseButtonsMask =
+                RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP | RI_MOUSE_RIGHT_BUTTON_DOWN |
+                RI_MOUSE_RIGHT_BUTTON_UP;
+            PRAWINPUT Cur = Data;
+            for (UINT I = 0; I < Count; ++I) {
+                if (Cur->header.dwType == RIM_TYPEMOUSE) {
+                    Cur->data.mouse.usButtonFlags &= static_cast<USHORT>(~kMouseButtonsMask);
+                }
+                const auto NextAddr =
+                    (reinterpret_cast<std::uintptr_t>(Cur) + Cur->header.dwSize + 7u) &
+                    ~std::uintptr_t{7u};
+                Cur = reinterpret_cast<PRAWINPUT>(NextAddr);
+            }
+        }
+    }
+    return Count;
+}
 
 [[nodiscard]] std::string_view ExtractChatText(std::string_view Cmd) noexcept {
     if (Cmd.starts_with("say_team ")) {
@@ -87,6 +115,14 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         g_Controller.store(&Controller, std::memory_order_release);
         const bool ChatOk = g_ExecCmdHook.Install(Bridge.GetExecuteClientCmdFn(),
                                                   reinterpret_cast<void*>(&ExecuteClientCmdDetour));
+        if (HMODULE User32 = ::GetModuleHandleW(L"user32.dll"); User32 != nullptr) {
+            if (void* RawInputFn =
+                    reinterpret_cast<void*>(::GetProcAddress(User32, "GetRawInputBuffer"));
+                RawInputFn != nullptr) {
+                (void)g_RawInputHook.Install(RawInputFn,
+                                             reinterpret_cast<void*>(&GetRawInputBufferDetour));
+            }
+        }
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
         const bool MoveOk = MoveHook.Install(&Controller);
 
@@ -155,6 +191,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         // Uninstall hooks first so game thread cannot race with Stop()/Shutdown().
         g_ChatListener.store(nullptr, std::memory_order_release);
         g_Controller.store(nullptr, std::memory_order_release);
+        g_RawInputHook.Reset();
         g_ExecCmdHook.Reset();
         EventListener.Unregister();
         MoveHook.Uninstall();
