@@ -1,8 +1,143 @@
-<svg width="24" height="32" viewBox="0 0 24 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <g transform="translate(0.5 0.5) rotate(-14 5 5)">
-    <path fill-rule="evenodd" clip-rule="evenodd" d="M9.4 5.0C8.1 2.9 5.5 2.4 3.4 4.1L1.0 2.5L1.9 5.0L1.0 7.5L3.4 5.9C5.5 7.6 8.1 7.1 9.4 5.0ZM7.3 4.3A0.55 0.55 0 1 0 7.3 5.4A0.55 0.55 0 1 0 7.3 4.3Z" fill="white"/>
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="24" y="24" width="208" height="208" rx="48" />
+    </clipPath>
+    <filter id="cardShadow" x="10" y="14" width="236" height="236" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#081412" flood-opacity="0.35" />
+    </filter>
+    <filter id="nadeShadow" x="40" y="6" width="180" height="244" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-6" dy="8" stdDeviation="6" flood-color="#050E0C" flood-opacity="0.55" />
+    </filter>
+    <linearGradient id="smokeQuadLight" x1="24" y1="24" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA89B" />
+      <stop offset="100%" stop-color="#5B7568" />
+    </linearGradient>
+    <linearGradient id="smokeQuadDark" x1="128" y1="128" x2="232" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3E574C" />
+      <stop offset="100%" stop-color="#283C34" />
+    </linearGradient>
+    <linearGradient id="netQuad" x1="128" y1="24" x2="232" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E453B" />
+      <stop offset="100%" stop-color="#0D221D" />
+    </linearGradient>
+    <linearGradient id="netQuadBL" x1="24" y1="128" x2="128" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A3B33" />
+      <stop offset="100%" stop-color="#0A1A16" />
+    </linearGradient>
+    <linearGradient id="nadeFill" x1="0" y1="0" x2="15" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#DCE4E0" />
+      <stop offset="100%" stop-color="#B0BFB8" />
+    </linearGradient>
+    <radialGradient id="puff" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E6EFEA" stop-opacity="0.45" />
+      <stop offset="60%" stop-color="#B5C9BF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#8FA89B" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Stockfish-style 2x2 squircle base -->
+  <g filter="url(#cardShadow)">
+    <g clip-path="url(#squircle)">
+      <!-- 2x2 Quadrants -->
+      <rect x="24" y="24" width="104" height="104" fill="url(#smokeQuadLight)" />
+      <rect x="128" y="24" width="104" height="104" fill="url(#netQuad)" />
+      <rect x="24" y="128" width="104" height="104" fill="url(#netQuadBL)" />
+      <rect x="128" y="128" width="104" height="104" fill="url(#smokeQuadDark)" />
+
+      <!-- Volumetric smoke puffs in TL and BR quadrants -->
+      <circle cx="62" cy="64" r="46" fill="url(#puff)" />
+      <circle cx="96" cy="86" r="42" fill="url(#puff)" />
+      <circle cx="48" cy="102" r="34" fill="url(#puff)" />
+      <circle cx="192" cy="176" r="48" fill="url(#puff)" />
+      <circle cx="164" cy="204" r="38" fill="url(#puff)" />
+      <circle cx="212" cy="212" r="32" fill="url(#puff)" />
+
+      <!-- Neural / search-graph constellation ("thinking lines") in TR and BL quadrants -->
+      <g stroke="#8EE0C6" stroke-opacity="0.30" stroke-width="1.15">
+        <!-- Top-Right quadrant -->
+        <line x1="136" y1="36" x2="162" y2="52" />
+        <line x1="162" y1="52" x2="196" y2="38" />
+        <line x1="196" y1="38" x2="222" y2="56" />
+        <line x1="162" y1="52" x2="188" y2="74" />
+        <line x1="188" y1="74" x2="222" y2="56" />
+        <line x1="188" y1="74" x2="218" y2="96" />
+        <line x1="188" y1="74" x2="166" y2="104" />
+        <line x1="136" y1="36" x2="144" y2="82" />
+        <line x1="144" y1="82" x2="162" y2="52" />
+        <line x1="144" y1="82" x2="166" y2="104" />
+        <line x1="144" y1="82" x2="188" y2="74" />
+        <line x1="166" y1="104" x2="218" y2="96" />
+        <line x1="166" y1="104" x2="196" y2="120" />
+        <line x1="196" y1="120" x2="218" y2="96" />
+        <line x1="136" y1="118" x2="166" y2="104" />
+        <line x1="136" y1="118" x2="144" y2="82" />
+        <line x1="196" y1="38" x2="188" y2="74" />
+        <!-- Bottom-Left quadrant -->
+        <line x1="34" y1="142" x2="64" y2="150" />
+        <line x1="64" y1="150" x2="96" y2="138" />
+        <line x1="96" y1="138" x2="120" y2="156" />
+        <line x1="64" y1="150" x2="84" y2="176" />
+        <line x1="96" y1="138" x2="84" y2="176" />
+        <line x1="120" y1="156" x2="84" y2="176" />
+        <line x1="34" y1="142" x2="48" y2="184" />
+        <line x1="48" y1="184" x2="64" y2="150" />
+        <line x1="48" y1="184" x2="84" y2="176" />
+        <line x1="48" y1="184" x2="62" y2="216" />
+        <line x1="84" y1="176" x2="62" y2="216" />
+        <line x1="84" y1="176" x2="112" y2="196" />
+        <line x1="120" y1="156" x2="112" y2="196" />
+        <line x1="62" y1="216" x2="112" y2="196" />
+        <line x1="62" y1="216" x2="94" y2="222" />
+        <line x1="94" y1="222" x2="112" y2="196" />
+        <line x1="38" y1="208" x2="48" y2="184" />
+        <line x1="38" y1="208" x2="62" y2="216" />
+      </g>
+      <g fill="#B6F5E1" fill-opacity="0.65">
+        <circle cx="136" cy="36" r="1.8" />
+        <circle cx="162" cy="52" r="2.4" />
+        <circle cx="196" cy="38" r="2.0" />
+        <circle cx="222" cy="56" r="1.8" />
+        <circle cx="144" cy="82" r="2.2" />
+        <circle cx="188" cy="74" r="2.7" />
+        <circle cx="218" cy="96" r="2.1" />
+        <circle cx="166" cy="104" r="2.4" />
+        <circle cx="136" cy="118" r="1.7" />
+        <circle cx="196" cy="120" r="1.9" />
+        <circle cx="34" cy="142" r="1.8" />
+        <circle cx="64" cy="150" r="2.4" />
+        <circle cx="96" cy="138" r="2.0" />
+        <circle cx="120" cy="156" r="1.9" />
+        <circle cx="48" cy="184" r="2.3" />
+        <circle cx="84" cy="176" r="2.7" />
+        <circle cx="38" cy="208" r="1.7" />
+        <circle cx="62" cy="216" r="2.3" />
+        <circle cx="112" cy="196" r="2.2" />
+        <circle cx="94" cy="222" r="1.8" />
+      </g>
+
+      <!-- Candidate + optimal parabolic smoke trajectory arcs -->
+      <path d="M46 196 Q116 58 206 116" stroke="#8EE0C6" stroke-opacity="0.22" stroke-width="1.3" stroke-dasharray="3 5" fill="none" />
+      <path d="M46 196 Q140 16 216 98" stroke="#8EE0C6" stroke-opacity="0.22" stroke-width="1.3" stroke-dasharray="3 5" fill="none" />
+      <path d="M46 196 Q128 32 212 108" stroke="#D2F7EA" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 5" fill="none" />
+      <circle cx="46" cy="196" r="3.5" fill="#D2F7EA" fill-opacity="0.75" />
+      <circle cx="212" cy="108" r="4" stroke="#D2F7EA" stroke-opacity="0.75" stroke-width="1.8" fill="none" />
+
+      <!-- Crisp inner squircle rim -->
+      <rect x="24.75" y="24.75" width="206.5" height="206.5" rx="47.25" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5" />
+    </g>
   </g>
-  <g transform="translate(9 0)">
-    <path d="M14.2822 9.81912V9.3855L13.6062 8.43874V7.73573L13.3085 7.41116L10.6312 0.595254L10.3335 0.568313V0H9.71007V0.161642L9.03528 1.1084C9.00834 0.891597 8.84541 0.864657 8.62861 0.864657C8.62861 0.864657 4.16549 0.837716 3.32777 0.864657C2.49006 0.891597 2.6517 1.40603 2.62476 2.11033H2.46183V2.89416H3.67928V4.92367C3.67928 4.92367 3.40988 5.11225 3.38165 5.46504C3.37396 5.57537 3.37011 5.7229 3.37011 5.87043C0.904426 6.1347 0 6.79025 0 6.79025V30.3233C0 30.3233 1.39064 32 5.98076 32C9.80885 32 11.7935 30.431 11.7935 30.431V7.44195L13.5253 10.0616L13.5792 27.3457C13.3368 27.8063 13.1469 28.2656 13.3085 28.2656C13.4702 28.2656 13.9846 28.2656 13.9846 28.2656L14.4439 27.914V9.873L14.2822 9.81912ZM11.2534 25.4804C11.2534 25.4804 8.9814 26.1706 5.89737 26.2104C2.81334 26.2514 0.500321 25.4804 0.500321 25.4804V23.7768C0.500321 23.7768 2.75946 24.467 5.89737 24.4529C8.94291 24.44 11.2534 23.7768 11.2534 23.7768V25.4804Z" fill="white"/>
+
+  <!-- Original CS2 smoke grenade SVG draped diagonally (breaking squircle edge like Stockfish) -->
+  <g filter="url(#nadeShadow)">
+    <g transform="translate(152 20) rotate(24) scale(6.4)">
+      <path d="M14.2822 9.81912V9.3855L13.6062 8.43874V7.73573L13.3085 7.41116L10.6312 0.595254L10.3335 0.568313V0H9.71007V0.161642L9.03528 1.1084C9.00834 0.891597 8.84541 0.864657 8.62861 0.864657C8.62861 0.864657 4.16549 0.837716 3.32777 0.864657C2.49006 0.891597 2.6517 1.40603 2.62476 2.11033H2.46183V2.89416H3.67928V4.92367C3.67928 4.92367 3.40988 5.11225 3.38165 5.46504C3.37396 5.57537 3.37011 5.7229 3.37011 5.87043C0.904426 6.1347 0 6.79025 0 6.79025V30.3233C0 30.3233 1.39064 32 5.98076 32C9.80885 32 11.7935 30.431 11.7935 30.431V7.44195L13.5253 10.0616L13.5792 27.3457C13.3368 27.8063 13.1469 28.2656 13.3085 28.2656C13.4702 28.2656 13.9846 28.2656 13.9846 28.2656L14.4439 27.914V9.873L14.2822 9.81912ZM11.2534 25.4804C11.2534 25.4804 8.9814 26.1706 5.89737 26.2104C2.81334 26.2514 0.500321 25.4804 0.500321 25.4804V23.7768C0.500321 23.7768 2.75946 24.467 5.89737 24.4529C8.94291 24.44 11.2534 23.7768 11.2534 23.7768V25.4804Z" fill="url(#nadeFill)" />
+    </g>
+
+    <!-- Original little fish from smoke-icon.svg swimming top-left -->
+    <g transform="translate(46 44) rotate(-14 24 24) scale(5.4)">
+      <path fill-rule="evenodd" clip-rule="evenodd" d="M9.4 5.0C8.1 2.9 5.5 2.4 3.4 4.1L1.0 2.5L1.9 5.0L1.0 7.5L3.4 5.9C5.5 7.6 8.1 7.1 9.4 5.0ZM7.3 4.3A0.55 0.55 0 1 0 7.3 5.4A0.55 0.55 0 1 0 7.3 4.3Z" fill="#FFFFFF" />
+    </g>
   </g>
 </svg>
