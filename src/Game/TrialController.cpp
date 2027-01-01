@@ -395,11 +395,12 @@ void TrialController::StepSimSearch() noexcept {
             } else {
                 const ThrowSpec& CandSpec = m_BgCandidates[m_VerifyIdx].Spec;
                 ++m_VerifyIdx;
-                if (const auto Landing = Optimizer::SimulateSmoke(CandSpec, *Tracer);
+                float FlightSec = 0.0f;
+                if (const auto Landing = Optimizer::SimulateSmoke(CandSpec, *Tracer, &FlightSec);
                     Landing.has_value()) {
                     const double Loss = ComputeLoss(*Landing, m_Target);
                     if (m_SimRefined.TimedOut || Loss < m_SimRefined.Loss) {
-                        m_SimRefined = TrialResult{CandSpec, Landing, Loss, false};
+                        m_SimRefined = TrialResult{CandSpec, Landing, Loss, false, FlightSec};
                     }
                 }
             }
@@ -410,10 +411,11 @@ void TrialController::StepSimSearch() noexcept {
                 if (!Spec.has_value()) {
                     SearchDone = true;
                 } else {
-                    const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer);
+                    float FlightSec = 0.0f;
+                    const auto Landing = Optimizer::SimulateSmoke(*Spec, *Tracer, &FlightSec);
                     const bool TimedOut = !Landing.has_value();
                     const double Loss = TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, m_Target);
-                    m_Optimizer->Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
+                    m_Optimizer->Observe(TrialResult{*Spec, Landing, Loss, TimedOut, FlightSec});
                     if (Loss + 1.0 < m_SimBestSeen) {
                         m_SimBestSeen = Loss;
                         m_SimTrialsSinceImprove = 0;
@@ -461,11 +463,12 @@ void TrialController::StepSimSearch() noexcept {
                 Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
 
                 ++m_RefineEvals;
-                if (const auto Landing = Optimizer::SimulateSmoke(Cand, *Tracer);
+                float FlightSec = 0.0f;
+                if (const auto Landing = Optimizer::SimulateSmoke(Cand, *Tracer, &FlightSec);
                     Landing.has_value()) {
                     const double Loss = ComputeLoss(*Landing, m_Target);
                     if (Loss < m_SimRefined.Loss) {
-                        m_SimRefined = TrialResult{Cand, Landing, Loss, false};
+                        m_SimRefined = TrialResult{Cand, Landing, Loss, false, FlightSec};
                         m_RefineImproved = true;
                     }
                 }
@@ -507,7 +510,8 @@ void TrialController::StepSimSearch() noexcept {
                         Nudged.ViewAngle.Pitch + m_StabNudgeDir.Pitch * 1.5f, -89.0f, 10.0f);
                     Nudged.ViewAngle.Yaw =
                         NormalizeYaw(Nudged.ViewAngle.Yaw + m_StabNudgeDir.Yaw * 1.5f);
-                    if (const auto NL = Optimizer::SimulateSmoke(Nudged, *Tracer);
+                    float NudgedFlight = 0.0f;
+                    if (const auto NL = Optimizer::SimulateSmoke(Nudged, *Tracer, &NudgedFlight);
                         NL.has_value() && ComputeLoss(*NL, m_Target) <= m_SimConfig.Tolerance) {
                         int NudgedPassed = 0;
                         for (const auto& Off : StabOffs) {
@@ -522,8 +526,8 @@ void TrialController::StepSimSearch() noexcept {
                             }
                         }
                         if (NudgedPassed > m_StabPassed) {
-                            m_SimRefined =
-                                TrialResult{Nudged, NL, ComputeLoss(*NL, m_Target), false};
+                            m_SimRefined = TrialResult{Nudged, NL, ComputeLoss(*NL, m_Target),
+                                                       false, NudgedFlight};
                             m_StabPassed = NudgedPassed;
                         }
                     }
@@ -572,10 +576,10 @@ void TrialController::FinishSimSearch() noexcept {
     const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
     char HudBuf[256];
     std::snprintf(HudBuf, sizeof(HudBuf),
-                  " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01) in "
-                  "\x04%lldms\x01.",
+                  " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01, "
+                  "\x04%.2fs\x01 bloom) in \x04%lldms\x01.",
                   ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
-                  static_cast<long long>(Ms));
+                  static_cast<double>(m_SimRefined.FlightSeconds), static_cast<long long>(Ms));
     m_Bridge.PrintHudChatOnly(HudBuf);
 }
 

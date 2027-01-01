@@ -189,6 +189,14 @@ public:
                 break;
             }
             m_Controller->StartDemo(Best->Spec);
+            if (Best->FlightSeconds > 0.0f) {
+                const std::string ModeStr = Commands::FormatThrowMode(Best->Spec.Mode);
+                char GoBuf[160];
+                std::snprintf(GoBuf, sizeof(GoBuf),
+                              " \x01[SmokeFish] Ready: \x04%s\x01 (\x04%.2fs\x01 bloom).",
+                              ModeStr.c_str(), static_cast<double>(Best->FlightSeconds));
+                m_Bridge->PrintHudChatOnly(GoBuf);
+            }
             break;
         }
         case Commands::CommandKind::Status: {

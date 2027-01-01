@@ -42,6 +42,7 @@ struct TrialResult {
     std::optional<Vec3> DetonationPos{};
     double Loss = kTimeoutLoss;
     bool TimedOut = false;
+    float FlightSeconds = 0.0f;
 };
 
 [[nodiscard]] inline double ComputeLoss(const Vec3& Landing, const Vec3& Target) noexcept {

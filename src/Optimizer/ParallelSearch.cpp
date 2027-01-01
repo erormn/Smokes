@@ -111,10 +111,11 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
                 if (!Spec.has_value()) {
                     break;
                 }
-                const auto Landing = SimulateSmoke(*Spec, Tracer);
+                float FlightSec = 0.0f;
+                const auto Landing = SimulateSmoke(*Spec, Tracer, &FlightSec);
                 const bool TimedOut = !Landing.has_value();
                 const double Loss = TimedOut ? kTimeoutLoss : ComputeLoss(*Landing, Target);
-                Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut});
+                Opt.Observe(TrialResult{*Spec, Landing, Loss, TimedOut, FlightSec});
                 if (Loss + 1.0 < BestSeen) {
                     BestSeen = Loss;
                     TrialsSinceImprove = 0;

@@ -33,7 +33,11 @@ constexpr float kPitchOffsetDeg = 9.75f;
 }
 } // namespace
 
-std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer) noexcept {
+std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer,
+                                  float* OutFlightSeconds) noexcept {
+    if (OutFlightSeconds != nullptr) {
+        *OutFlightSeconds = 0.0f;
+    }
     float Ratio = 1.0f;
     if (Spec.Mode.Button == ButtonMode::LmbRmb) {
         Ratio = 0.5f;
@@ -107,6 +111,9 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
             Vel.Z = VtVec.Z * kTangentialScale - VnVec.Z * kElasticity;
 
             if (Hit.Normal.Z > 0.7f && Length(Vel) < kBloomSpeedThreshold) {
+                if (OutFlightSeconds != nullptr) {
+                    *OutFlightSeconds = static_cast<float>(Tick + 1) * kTickDt;
+                }
                 return Pos;
             }
         }
@@ -142,13 +149,14 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
 
             ++Evals;
-            const auto Landing = SimulateSmoke(Cand, Tracer);
+            float FlightSec = 0.0f;
+            const auto Landing = SimulateSmoke(Cand, Tracer, &FlightSec);
             if (!Landing.has_value()) {
                 continue;
             }
             const double Loss = ComputeLoss(*Landing, Target);
             if (Loss < Best.Loss) {
-                Best = TrialResult{Cand, Landing, Loss, false};
+                Best = TrialResult{Cand, Landing, Loss, false, FlightSec};
                 Improved = true;
             }
         }
@@ -190,7 +198,8 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
                 Cand.ViewAngle.Pitch =
                     std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 10.0f);
                 Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + NudgeDir.Yaw * Scale);
-                const auto Landing = SimulateSmoke(Cand, Tracer);
+                float CandFlight = 0.0f;
+                const auto Landing = SimulateSmoke(Cand, Tracer, &CandFlight);
                 if (!Landing.has_value()) {
                     continue;
                 }
@@ -202,7 +211,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
                 Angle UnusedDir{};
                 EvalStability(Cand, CandPassed, UnusedDir);
                 if (CandPassed > BestPassed) {
-                    Best = TrialResult{Cand, Landing, Loss, false};
+                    Best = TrialResult{Cand, Landing, Loss, false, CandFlight};
                     BestPassed = CandPassed;
                     if (BestPassed == 4) {
                         break;

@@ -42,9 +42,12 @@ TEST_CASE("SimulateSmoke lands on flat floor and travels farther for LMB than RM
     ThrowSpec Rmb = Lmb;
     Rmb.Mode.Button = ButtonMode::Rmb;
 
-    const auto LandLmb = SimulateSmoke(Lmb, Tracer);
+    float FlightSec = 0.0f;
+    const auto LandLmb = SimulateSmoke(Lmb, Tracer, &FlightSec);
     const auto LandRmb = SimulateSmoke(Rmb, Tracer);
     REQUIRE(LandLmb.has_value());
+    REQUIRE(FlightSec > 0.5f);
+    REQUIRE(FlightSec < 10.0f);
     REQUIRE(LandRmb.has_value());
     REQUIRE(LandLmb->X > LandRmb->X + 200.0f);
     REQUIRE(LandLmb->Z == Approx(2.0f).margin(0.1f));

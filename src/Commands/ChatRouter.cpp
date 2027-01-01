@@ -142,12 +142,21 @@ std::string FormatLineupSummary(const TrialResult& Best,
         StabStr = StabBuf;
     }
 
+    std::string TimeStr;
+    if (Best.FlightSeconds > 0.0f) {
+        char TimeBuf[32];
+        std::snprintf(TimeBuf, sizeof(TimeBuf), " | Bloom: %.2fs",
+                      static_cast<double>(Best.FlightSeconds));
+        TimeStr = TimeBuf;
+    }
+
     std::snprintf(
         Buf, sizeof(Buf),
-        "[SmokeFish] Best dist: %.1fu | Mode: %s (run=%dt) | setpos_exact %.2f %.2f %.2f; "
+        "[SmokeFish] Best dist: %.1fu | Mode: %s (run=%dt)%s | setpos_exact %.2f %.2f %.2f; "
         "setang %.3f %.3f 0%s",
-        Best.Loss, ModeStr.c_str(), Best.Spec.RunTicks, Best.Spec.Origin.X, Best.Spec.Origin.Y,
-        Best.Spec.Origin.Z, Best.Spec.ViewAngle.Pitch, Best.Spec.ViewAngle.Yaw, StabStr.c_str());
+        Best.Loss, ModeStr.c_str(), Best.Spec.RunTicks, TimeStr.c_str(), Best.Spec.Origin.X,
+        Best.Spec.Origin.Y, Best.Spec.Origin.Z, Best.Spec.ViewAngle.Pitch, Best.Spec.ViewAngle.Yaw,
+        StabStr.c_str());
     return std::string(Buf);
 }
 
