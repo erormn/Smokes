@@ -87,8 +87,8 @@ struct CliOptions {
 [[nodiscard]] std::string FormatCs2Command(const ThrowSpec& Spec) {
     std::ostringstream Os;
     Os << std::fixed << std::setprecision(2) << "setpos_exact " << Spec.Origin.X << " "
-       << Spec.Origin.Y << " " << (Spec.Origin.Z - 64.0f) << "; setang " << Spec.ViewAngle.Pitch
-       << " " << Spec.ViewAngle.Yaw << " 0";
+       << Spec.Origin.Y << " " << Spec.Origin.Z << "; setang " << Spec.ViewAngle.Pitch << " "
+       << Spec.ViewAngle.Yaw << " 0";
     return Os.str();
 }
 

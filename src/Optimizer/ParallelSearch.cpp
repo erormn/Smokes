@@ -11,6 +11,117 @@ namespace {
 constexpr float kPitchMin = -85.0f;
 constexpr float kPitchMax = 8.0f;
 constexpr float kRadToDeg = 57.295779513082320876f;
+constexpr float kDegToRad = 0.01745329251994329577f;
+
+[[nodiscard]] double HaltonSeq(int Index, int Base) noexcept {
+    double Result = 0.0;
+    double Fraction = 1.0;
+    int I = Index;
+    while (I > 0) {
+        Fraction /= static_cast<double>(Base);
+        Result += Fraction * static_cast<double>(I % Base);
+        I /= Base;
+    }
+    return Result;
+}
+
+[[nodiscard]] bool HasAimLandmark(Vec3 FeetOrigin, Angle Aim,
+                                  const IWorldTracer& Tracer) noexcept {
+    constexpr int kN = 9;
+    constexpr int kHalf = kN / 2;
+    constexpr float kMaxDist = 4096.0f;
+    constexpr float kDirectMax = 2500.0f;
+    constexpr float kDepthJump = 128.0f;
+    constexpr float kNormalDot = 0.85f;
+
+    struct RayCell {
+        bool Hit = false;
+        float Dist = 4096.0f;
+        Vec3 Normal{};
+    };
+    RayCell Grid[kN * kN];
+    const Vec3 Eye{FeetOrigin.X, FeetOrigin.Y, FeetOrigin.Z + 64.0f};
+
+    for (int Row = 0; Row < kN; ++Row) {
+        const float DP = static_cast<float>(Row - kHalf);
+        for (int Col = 0; Col < kN; ++Col) {
+            const float DY = static_cast<float>(Col - kHalf);
+            const float PRad = std::clamp(Aim.Pitch + DP, -89.0f, 89.0f) * kDegToRad;
+            const float YRad = NormalizeYaw(Aim.Yaw + DY) * kDegToRad;
+            const float CosP = std::cos(PRad);
+            const Vec3 End{
+                Eye.X + CosP * std::cos(YRad) * kMaxDist,
+                Eye.Y + CosP * std::sin(YRad) * kMaxDist,
+                Eye.Z - std::sin(PRad) * kMaxDist,
+            };
+            const auto Hit = Tracer.TraceHull(Eye, End, 0.0f);
+            auto& C = Grid[Row * kN + Col];
+            C.Hit = (Hit.Fraction < 0.999f);
+            C.Dist = C.Hit ? (Hit.Fraction * kMaxDist) : kMaxDist;
+            C.Normal = Hit.Normal;
+        }
+    }
+
+    const auto& Center = Grid[kHalf * kN + kHalf];
+    if (Center.Hit && Center.Dist <= kDirectMax) {
+        return true;
+    }
+
+    const auto IsEdge = [](const RayCell& A, const RayCell& B) noexcept {
+        if (A.Hit != B.Hit) {
+            return true;
+        }
+        if (!A.Hit) {
+            return false;
+        }
+        if (std::fabs(A.Dist - B.Dist) > kDepthJump) {
+            return true;
+        }
+        const float Dot =
+            A.Normal.X * B.Normal.X + A.Normal.Y * B.Normal.Y + A.Normal.Z * B.Normal.Z;
+        return Dot < kNormalDot;
+    };
+
+    for (int Row = 0; Row < kN; ++Row) {
+        const float DP = static_cast<float>(Row - kHalf);
+        for (int Col = 0; Col < kN; ++Col) {
+            const float DY = static_cast<float>(Col - kHalf);
+            if (DP * DP + DY * DY > 6.25f) {
+                continue; // Match AimLandmarkCheck <= 2.5 deg pass threshold
+            }
+            const auto& C = Grid[Row * kN + Col];
+            if ((Col + 1 < kN && IsEdge(C, Grid[Row * kN + Col + 1])) ||
+                (Row + 1 < kN && IsEdge(C, Grid[(Row + 1) * kN + Col]))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] int ComputeRobustHits16(const ThrowSpec& Spec, Vec3 Target,
+                                      const IWorldTracer& Tracer, double Tolerance,
+                                      int& OutEvals) noexcept {
+    int Hits = 0;
+    for (int I = 1; I <= 16; ++I) {
+        const float DPitch = static_cast<float>((HaltonSeq(I, 2) * 2.0 - 1.0) * 0.5);
+        const float DYaw = static_cast<float>((HaltonSeq(I, 3) * 2.0 - 1.0) * 0.5);
+        const float DX = static_cast<float>((HaltonSeq(I, 5) * 2.0 - 1.0) * 4.0);
+        const float DY = static_cast<float>((HaltonSeq(I, 7) * 2.0 - 1.0) * 4.0);
+
+        ThrowSpec P = Spec;
+        P.Origin.X += DX;
+        P.Origin.Y += DY;
+        P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + DPitch, kPitchMin, kPitchMax);
+        P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + DYaw);
+        ++OutEvals;
+        if (const auto Land = SimulateSmoke(P, Tracer);
+            Land.has_value() && ComputeLoss(*Land, Target) <= Tolerance) {
+            ++Hits;
+        }
+    }
+    return Hits;
+}
 
 [[nodiscard]] int MoveSimplicityRank(MoveMode Move) noexcept {
     switch (Move) {
@@ -68,12 +179,24 @@ constexpr float kRadToDeg = 57.295779513082320876f;
 
 struct RankedCandidate {
     TrialResult Result{};
-    int Stable4 = 0;  // 0..4 pass at +-0.2 deg
-    int Margin05 = 0; // 0..4 pass at +-0.5 deg
-    int Margin10 = 0; // 0..4 pass at +-1.0 deg
+    int Stable4 = 0;    // 0..4 pass at +-0.2 deg
+    int Margin05 = 0;   // 0..4 pass at +-0.5 deg
+    int Margin10 = 0;   // 0..4 pass at +-1.0 deg
+    int RobustHits = 0; // 0..16 pass under +-0.5 deg aim & +-4u XY QMC
     bool InTol = false;
-    bool TightHit = false; // Loss <= Tolerance * 0.6
+    bool TightHit = false;    // Loss <= Tolerance * 0.6
+    bool HasLandmark = false; // Visual aim landmark within +-4 deg cone
 };
+
+[[nodiscard]] int RobustTier(int RobustHits) noexcept {
+    if (RobustHits >= 12) {
+        return 2; // >= 75.0% P(hit)
+    }
+    if (RobustHits >= 9) {
+        return 1; // >= 56.25% P(hit)
+    }
+    return 0;
+}
 
 [[nodiscard]] int FlightTier(float FlightSeconds) noexcept {
     if (FlightSeconds <= 4.5f) {
@@ -98,23 +221,29 @@ struct RankedCandidate {
         if (A.Stable4 != B.Stable4) {
             return A.Stable4 > B.Stable4;
         }
-        const bool AWide = (A.Margin05 >= 3);
-        const bool BWide = (B.Margin05 >= 3);
-        if (AWide != BWide) {
-            return AWide;
+        if (A.HasLandmark != B.HasLandmark) {
+            return A.HasLandmark;
         }
-        if (A.TightHit != B.TightHit) {
-            return A.TightHit;
+        const int ARob = RobustTier(A.RobustHits);
+        const int BRob = RobustTier(B.RobustHits);
+        if (ARob != BRob) {
+            return ARob > BRob;
         }
         const int ARank = MoveSimplicityRank(A.Result.Spec.Mode.Move);
         const int BRank = MoveSimplicityRank(B.Result.Spec.Mode.Move);
         if (ARank != BRank) {
             return ARank < BRank;
         }
+        if (A.TightHit != B.TightHit) {
+            return A.TightHit;
+        }
         const int AFlight = FlightTier(A.Result.FlightSeconds);
         const int BFlight = FlightTier(B.Result.FlightSeconds);
         if (AFlight != BFlight) {
             return AFlight < BFlight;
+        }
+        if (A.RobustHits != B.RobustHits) {
+            return A.RobustHits > B.RobustHits;
         }
         if (A.Margin05 != B.Margin05) {
             return A.Margin05 > B.Margin05;
@@ -173,6 +302,8 @@ struct RankedCandidate {
         };
         Rc.Margin05 = ProbeRing(0.5f);
         Rc.Margin10 = ProbeRing(1.0f);
+        Rc.RobustHits = ComputeRobustHits16(Best.Spec, Target, Tracer, Tolerance, OutEvals);
+        Rc.HasLandmark = HasAimLandmark(Best.Spec.Origin, Best.Spec.ViewAngle, Tracer);
     }
     return Rc;
 }
@@ -458,8 +589,8 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
 
             std::sort(SpotCands.begin(), SpotCands.end(), IsBetterCandidate);
             const auto& Top = SpotCands.front();
-            if (Top.InTol && Top.Stable4 == 4 && Top.Margin05 >= 3 && Top.TightHit &&
-                MoveSimplicityRank(Top.Result.Spec.Mode.Move) <= 1 &&
+            if (Top.InTol && Top.Stable4 == 4 && Top.HasLandmark && Top.RobustHits >= 13 &&
+                Top.TightHit && MoveSimplicityRank(Top.Result.Spec.Mode.Move) == 0 &&
                 FlightTier(Top.Result.FlightSeconds) == 0) {
                 CleanHitsFound.fetch_add(1, std::memory_order_acq_rel);
             }
