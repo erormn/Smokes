@@ -76,24 +76,24 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     auto ProjectOntoSurface = [&](Vec3 Raw, float Rad) noexcept -> Vec3 {
         if (Tracer != nullptr) {
             if (IsFloor) {
-                // Floor/ramp mode: trace at step-up height (+20u) to clear curbs & stairs,
-                // stop cleanly at real walls, then snap down onto the ground/sidewalk.
-                const Vec3 StepStart{BasePos.X, BasePos.Y, BasePos.Z + 20.0f};
-                const Vec3 StepEnd{Raw.X, Raw.Y, Raw.Z + 20.0f};
+                // Floor/ramp/stairs mode: trace at chest height (+48u) to clear stairs, ramps &
+                // curbs while stopping cleanly at real walls, then snap down onto the surface.
+                const Vec3 StepStart{BasePos.X, BasePos.Y, BasePos.Z + 48.0f};
+                const Vec3 StepEnd{Raw.X, Raw.Y, Raw.Z + 48.0f};
                 const auto WallHit = Tracer->TraceHull(StepStart, StepEnd, 0.0f);
                 const Vec3 DropTop =
                     (WallHit.Fraction < 1.0f)
                         ? Vec3{WallHit.EndPos.X + WallHit.Normal.X * 2.0f,
                                WallHit.EndPos.Y + WallHit.Normal.Y * 2.0f, WallHit.EndPos.Z}
                         : StepEnd;
-                const Vec3 DropBot{DropTop.X, DropTop.Y, DropTop.Z - 72.0f};
+                const Vec3 DropBot{DropTop.X, DropTop.Y, DropTop.Z - 128.0f};
                 const auto FloorHit = Tracer->TraceHull(DropTop, DropBot, 0.0f);
                 if (FloorHit.Fraction < 1.0f) {
                     return Vec3{FloorHit.EndPos.X + FloorHit.Normal.X * 1.5f,
                                 FloorHit.EndPos.Y + FloorHit.Normal.Y * 1.5f,
                                 FloorHit.EndPos.Z + FloorHit.Normal.Z * 1.5f};
                 }
-                return Vec3{DropTop.X, DropTop.Y, Hit.EndPos.Z + 1.5f};
+                return Vec3{DropTop.X, DropTop.Y, BasePos.Z + 1.5f};
             }
 
             // Wall/steep-surface mode: radial trace catches concave corners and folds onto them.
@@ -136,24 +136,22 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
         return Vec3{Raw.X + N.X * 1.5f, Raw.Y + N.Y * 1.5f, Raw.Z + N.Z * 1.5f};
     };
 
-    constexpr float kLineDur = 0.017f;
-    constexpr int kMaxSegments = 96;
-    const int Segments = DrawSmokeWall ? 96 : ((Radius > 80.0f) ? 48 : 32);
+    constexpr float kLineDur = 0.035f;
+    constexpr int kMaxSegments = 64;
+    const int Segments = DrawSmokeWall ? 64 : ((Radius > 80.0f) ? 48 : 32);
     constexpr float kTwoPi = 6.28318530717958647692f;
     const int RingR = DrawSmokeWall ? 255 : R;
     const int RingG = DrawSmokeWall ? 55 : G;
     const int RingB = DrawSmokeWall ? 55 : B;
 
     Vec3 OuterPts[kMaxSegments]{};
-    const float BaseRadii[4] = {Radius - 2.4f, Radius - 1.2f, Radius, Radius + 1.2f};
-    const int NumBaseRings = DrawSmokeWall ? 4 : 2;
-    const int StartIdx = DrawSmokeWall ? 0 : 1;
-    for (int Ri = StartIdx; Ri < StartIdx + NumBaseRings; ++Ri) {
+    const float BaseRadii[2] = {Radius - 1.5f, Radius};
+    for (int Ri = 0; Ri < 2; ++Ri) {
         const float RScale = BaseRadii[Ri];
-        const bool IsOuter = (Ri == 2);
-        const int CurR = (DrawSmokeWall && Ri == 1) ? 255 : RingR;
-        const int CurG = (DrawSmokeWall && Ri == 1) ? 140 : RingG;
-        const int CurB = (DrawSmokeWall && Ri == 1) ? 120 : RingB;
+        const bool IsOuter = (Ri == 1);
+        const int CurR = (DrawSmokeWall && Ri == 0) ? 255 : RingR;
+        const int CurG = (DrawSmokeWall && Ri == 0) ? 140 : RingG;
+        const int CurB = (DrawSmokeWall && Ri == 0) ? 120 : RingB;
         Vec3 RingPts[kMaxSegments]{};
         for (int I = 0; I < Segments; ++I) {
             const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
@@ -163,9 +161,20 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
                            BasePos.Z + U.Z * Ca + V.Z * Sa};
             RingPts[I] = ProjectOntoSurface(Raw, RScale);
         }
+        // Skip segments that jump across doorways, wall corners, or steep ledges.
+        const float ArcStep = (kTwoPi * RScale) / static_cast<float>(Segments);
+        const float MaxSegLenSq = (ArcStep * 2.5f + 8.0f) * (ArcStep * 2.5f + 8.0f);
         for (int I = 0; I < Segments; ++I) {
-            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % Segments], CurR, CurG, CurB, kLineDur,
-                            false);
+            const Vec3& PtA = RingPts[I];
+            const Vec3& PtB = RingPts[(I + 1) % Segments];
+            const float Dx = PtB.X - PtA.X;
+            const float Dy = PtB.Y - PtA.Y;
+            const float Dz = PtB.Z - PtA.Z;
+            const float DistSq = Dx * Dx + Dy * Dy + Dz * Dz;
+            if (DistSq > MaxSegLenSq || std::fabs(Dz) > 40.0f || DistSq < 0.25f) {
+                continue;
+            }
+            Bridge.DrawLine(PtA, PtB, CurR, CurG, CurB, kLineDur, false);
         }
         if (IsOuter) {
             for (int I = 0; I < Segments; ++I) {
@@ -178,10 +187,36 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     if (DrawSmokeWall && N.Z > 0.7f) {
         const float WallHeight = std::clamp(Radius, 48.0f, 144.0f);
         const float LevelTopZ = BasePos.Z + WallHeight;
-        constexpr int kGradSteps = 6;
+        constexpr int kGradSteps = 4;
+        const float MinRibSpacing =
+            (std::max)(6.0f, ((kTwoPi * Radius) / static_cast<float>(Segments)) * 0.7f);
+        const float MinRibSpacingSq = MinRibSpacing * MinRibSpacing;
+        bool HasPrevRib = false;
+        Vec3 PrevRib{};
+        Vec3 FirstRib{};
 
         for (int I = 0; I < Segments; ++I) {
             const Vec3 Base = OuterPts[I];
+            // Skip ribs that pile up on the same wall/door edge.
+            if (HasPrevRib) {
+                const float Dx = Base.X - PrevRib.X;
+                const float Dy = Base.Y - PrevRib.Y;
+                if (Dx * Dx + Dy * Dy < MinRibSpacingSq) {
+                    continue;
+                }
+                if (I == Segments - 1) {
+                    const float Fx = Base.X - FirstRib.X;
+                    const float Fy = Base.Y - FirstRib.Y;
+                    if (Fx * Fx + Fy * Fy < MinRibSpacingSq) {
+                        continue;
+                    }
+                }
+            } else {
+                FirstRib = Base;
+            }
+            PrevRib = Base;
+            HasPrevRib = true;
+
             const float Theta = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
             // Soft wispy top rim wave (+-6% height).
             const float Wisp = 1.0f + 0.06f * std::sin(Theta * 3.0f) * std::cos(Theta * 5.0f);
@@ -256,6 +291,9 @@ void TrialController::StartSearch(Vec3 Origin, Vec3 Target,
     m_Target = Target;
     m_IsDemo = false;
     m_LastSimBest.reset();
+    m_VerifiedLineups.clear();
+    m_SavedLineups.clear();
+    m_CurrentLineupIdx = 0;
     m_Optimizer = std::make_unique<Optimizer::SmokeOptimizer>(Origin, Target, Config);
 
     m_Bridge.ExecuteCommand("sv_cheats 1");
@@ -396,10 +434,19 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     m_Bridge.SetMouseButtons(false, false);
     m_Bridge.ExecuteCommand("-jump");
     m_Bridge.SetTimescale(kNormalTimescale);
+    float LiftZ = 24.0f;
+    if (const auto* Tracer = m_Bridge.GetWorldTracer(); Tracer != nullptr) {
+        const Vec3 HeadStart{Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 72.0f};
+        const Vec3 HeadEnd{Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 72.0f + LiftZ};
+        const auto CeilHit = Tracer->TraceHull(HeadStart, HeadEnd, 0.0f);
+        if (CeilHit.Fraction < 1.0f) {
+            LiftZ = (std::max)(4.0f, LiftZ * CeilHit.Fraction - 2.0f);
+        }
+    }
     char Cmd[224];
     std::snprintf(Cmd, sizeof(Cmd),
-                  "sv_cheats 1; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 8.0f, Spec.ViewAngle.Pitch,
+                  "sv_cheats 1; noclip 0; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + LiftZ, Spec.ViewAngle.Pitch,
                   Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
 }
@@ -715,8 +762,12 @@ void TrialController::StepSimSearch() noexcept {
                             Better = (Loss < m_SimRefined.Loss);
                         }
                     }
+                    const TrialResult Verified{CandSpec, Landing, Loss, false, FlightSec};
+                    if (CandInTol) {
+                        m_VerifiedLineups.push_back(Verified);
+                    }
                     if (Better) {
-                        m_SimRefined = TrialResult{CandSpec, Landing, Loss, false, FlightSec};
+                        m_SimRefined = Verified;
                     }
                 }
             }
@@ -872,6 +923,32 @@ void TrialController::FinishSimSearch() noexcept {
     }
 
     m_LastSimBest = m_SimRefined;
+    m_SavedLineups.clear();
+    m_SavedLineups.push_back(m_SimRefined);
+    for (const auto& Cand : m_VerifiedLineups) {
+        if (m_SavedLineups.size() >= 5) {
+            break;
+        }
+        bool Dup = false;
+        for (const auto& Kept : m_SavedLineups) {
+            if (Kept.Spec.Mode.Button == Cand.Spec.Mode.Button &&
+                Kept.Spec.Mode.Move == Cand.Spec.Mode.Move) {
+                const float Ox = Kept.Spec.Origin.X - Cand.Spec.Origin.X;
+                const float Oy = Kept.Spec.Origin.Y - Cand.Spec.Origin.Y;
+                const float Dyaw = std::fabs(Kept.Spec.ViewAngle.Yaw - Cand.Spec.ViewAngle.Yaw);
+                const float Dpitch =
+                    std::fabs(Kept.Spec.ViewAngle.Pitch - Cand.Spec.ViewAngle.Pitch);
+                if (Ox * Ox + Oy * Oy < 24.0f * 24.0f && Dyaw < 3.0f && Dpitch < 3.0f) {
+                    Dup = true;
+                    break;
+                }
+            }
+        }
+        if (!Dup) {
+            m_SavedLineups.push_back(Cand);
+        }
+    }
+    m_CurrentLineupIdx = 0;
     const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - m_SimStartTime)
                         .count();
@@ -900,11 +977,20 @@ void TrialController::FinishSimSearch() noexcept {
     const char* StabColor = Stab.IsStable ? "\x04" : "\x09";
     const char* StabLabel = Stab.IsStable ? "stable" : "fragile";
     char HudBuf[256];
-    std::snprintf(HudBuf, sizeof(HudBuf),
-                  " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01, "
-                  "\x04%.2fs\x01 bloom) in \x04%lldms\x01.",
-                  ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
-                  static_cast<double>(m_SimRefined.FlightSeconds), static_cast<long long>(Ms));
+    if (m_SavedLineups.size() > 1) {
+        std::snprintf(HudBuf, sizeof(HudBuf),
+                      " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01, "
+                      "\x04%.2fs\x01 bloom) in \x04%lldms\x01 (\x04#1/%zu\x01, !next).",
+                      ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
+                      static_cast<double>(m_SimRefined.FlightSeconds), static_cast<long long>(Ms),
+                      m_SavedLineups.size());
+    } else {
+        std::snprintf(HudBuf, sizeof(HudBuf),
+                      " \x01[SmokeFish] Found \x04%s\x01 (\x04%.1fu\x01 off, %s%d/4 %s\x01, "
+                      "\x04%.2fs\x01 bloom) in \x04%lldms\x01.",
+                      ModeStr.c_str(), m_SimRefined.Loss, StabColor, Stab.Passed, StabLabel,
+                      static_cast<double>(m_SimRefined.FlightSeconds), static_cast<long long>(Ms));
+    }
     m_Bridge.PrintHudChatOnly(HudBuf);
 }
 
@@ -984,6 +1070,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             return;
         }
         m_VerifyIdx = 0;
+        m_VerifiedLineups.clear();
         m_SimRefined = TrialResult{};
         m_SimRefined.Loss = kTimeoutLoss;
         m_SimRefined.TimedOut = true;
@@ -1013,7 +1100,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             char Cmd[192];
             std::snprintf(Cmd, sizeof(Cmd),
                           "noclip 0; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-                          Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 1.0f, Spec.ViewAngle.Pitch,
+                          Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 14.0f, Spec.ViewAngle.Pitch,
                           Spec.ViewAngle.Yaw);
             m_Bridge.ExecuteCommand(Cmd);
             m_Bridge.ZeroVelocity();
@@ -1191,6 +1278,25 @@ std::optional<TrialResult> TrialController::GetBestResult() const noexcept {
         return std::nullopt;
     }
     return m_Optimizer->GetBestResult();
+}
+
+bool TrialController::NextLineup(std::size_t& OutIndex, std::size_t& OutTotal,
+                                 TrialResult& OutResult) noexcept {
+    std::scoped_lock Lock(m_Mutex);
+    if (m_SavedLineups.empty()) {
+        if (!m_LastSimBest.has_value() || m_LastSimBest->TimedOut) {
+            return false;
+        }
+        m_SavedLineups.push_back(*m_LastSimBest);
+        m_CurrentLineupIdx = 0;
+    } else {
+        m_CurrentLineupIdx = (m_CurrentLineupIdx + 1) % m_SavedLineups.size();
+    }
+    m_LastSimBest = m_SavedLineups[m_CurrentLineupIdx];
+    OutIndex = m_CurrentLineupIdx + 1;
+    OutTotal = m_SavedLineups.size();
+    OutResult = *m_LastSimBest;
+    return true;
 }
 
 int TrialController::GetTrialCount() const noexcept {

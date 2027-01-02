@@ -18,6 +18,7 @@ enum class CommandKind {
     Search,
     Stop,
     Demo,
+    Next,
     Status,
     Help,
     Fuzz

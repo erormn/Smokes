@@ -250,6 +250,25 @@ public:
             }
             break;
         }
+        case Commands::CommandKind::Next: {
+            std::size_t Idx = 0;
+            std::size_t Total = 0;
+            TrialResult Res{};
+            if (!m_Controller->NextLineup(Idx, Total, Res)) {
+                m_Bridge->PrintChat("[SmokeFish] No valid lineup yet.");
+                break;
+            }
+            m_Controller->StartDemo(Res.Spec);
+            const std::string ModeStr = Commands::FormatThrowMode(Res.Spec.Mode);
+            char NextBuf[192];
+            std::snprintf(NextBuf, sizeof(NextBuf),
+                          " \x01[SmokeFish] Lineup \x04#%zu/%zu\x01: \x04%s\x01 "
+                          "(\x04%.1fu\x01 off, \x04%.2fs\x01 bloom).",
+                          Idx, Total, ModeStr.c_str(), Res.Loss,
+                          static_cast<double>(Res.FlightSeconds));
+            m_Bridge->PrintHudChatOnly(NextBuf);
+            break;
+        }
         case Commands::CommandKind::Status: {
             char Buf[160];
             std::snprintf(Buf, sizeof(Buf), "[SmokeFish] Active=%s | Trials=%d | Target=%s",
@@ -260,7 +279,7 @@ public:
         }
         case Commands::CommandKind::Help:
             m_Bridge->PrintChat("[SmokeFish] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
-                                "!search [ndepth] | !go | !fuzz [1..150] | !stop | END=unload");
+                                "!search [ndepth] | !go | !next | !fuzz [1..150] | !stop | END=unload");
             break;
         case Commands::CommandKind::Fuzz: {
             const Vec3 Origin =

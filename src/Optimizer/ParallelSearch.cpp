@@ -524,13 +524,15 @@ void SearchSpotThreeStage(Vec3 Spot, Vec3 Target, const IWorldTracer& Tracer,
 } // namespace
 
 [[nodiscard]] bool HasPlayerHullClearance(Vec3 FeetPos, const IWorldTracer& Tracer) noexcept {
-    constexpr float kClearRad = 20.0f; // CS2 player hull is +-16u; +4u safety margin
-    constexpr float kDiag = kClearRad * 0.70710678f;
+    // CS2 player hull is an AABB of +-16u XY (corner radius 22.63u) x 72u Z.
+    // Check +-19u XY (both cardinals and full +-19u AABB corners, not a 20u circle whose
+    // diagonals at +-14.1u fall inside the player's +-16u box corners!) across 4 heights.
+    constexpr float kClear = 19.0f;
     static constexpr float kDirs[8][2] = {
-        {kClearRad, 0.0f},  {-kClearRad, 0.0f}, {0.0f, kClearRad},  {0.0f, -kClearRad},
-        {kDiag, kDiag},     {kDiag, -kDiag},    {-kDiag, kDiag},    {-kDiag, -kDiag},
+        {kClear, 0.0f},  {-kClear, 0.0f}, {0.0f, kClear},  {0.0f, -kClear},
+        {kClear, kClear}, {kClear, -kClear}, {-kClear, kClear}, {-kClear, -kClear},
     };
-    for (const float ZOff : {18.0f, 54.0f}) {
+    for (const float ZOff : {10.0f, 28.0f, 48.0f, 66.0f}) {
         const Vec3 C{FeetPos.X, FeetPos.Y, FeetPos.Z + ZOff};
         for (const auto& D : kDirs) {
             const Vec3 E{C.X + D[0], C.Y + D[1], C.Z};
@@ -581,14 +583,17 @@ std::vector<Vec3> SampleWalkableOrigins(Vec3 Center, const IWorldTracer& Tracer,
                 WallHit.Fraction < 0.99f) {
                 continue;
             }
-            // 2. Must have walkable floor underneath.
+            // 2. Must have walkable floor underneath. Trace with the player's +-16u hull radius
+            // so sloped stairs/ramps place CandFeet.Z above the highest uphill step under the
+            // player's footprint rather than sinking the uphill hull corner into the stairs.
             const Vec3 FloorProbeEnd{CandChest.X, CandChest.Y, Center.Z - 72.0f};
-            const auto FloorHit = Tracer.TraceHull(CandChest, FloorProbeEnd, 0.0f);
+            const auto FloorHit = Tracer.TraceHull(CandChest, FloorProbeEnd, 16.0f);
             if (FloorHit.Fraction >= 1.0f || FloorHit.Normal.Z <= 0.7f) {
                 continue;
             }
             // 3. Must have full 360-deg +-20u player hull & 74u head clearance.
-            const Vec3 CandFeet{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 1.0f};
+            const Vec3 CandFeet{FloorHit.EndPos.X, FloorHit.EndPos.Y,
+                                FloorHit.EndPos.Z - 16.0f + 1.0f};
             if (!HasPlayerHullClearance(CandFeet, Tracer)) {
                 continue;
             }
@@ -675,11 +680,30 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
 
     std::sort(AllRanked.begin(), AllRanked.end(), IsBetterCandidate);
 
-    const std::size_t Keep = std::min<std::size_t>(
-        AllRanked.size(), static_cast<std::size_t>(std::max(1, Config.MaxCandidates)));
+    const std::size_t Keep = static_cast<std::size_t>(std::max(1, Config.MaxCandidates));
     Result.TopCandidates.reserve(Keep);
-    for (std::size_t I = 0; I < Keep; ++I) {
-        Result.TopCandidates.push_back(AllRanked[I].Result);
+    for (const auto& Cand : AllRanked) {
+        if (Result.TopCandidates.size() >= Keep) {
+            break;
+        }
+        bool Duplicate = false;
+        for (const auto& Kept : Result.TopCandidates) {
+            if (Kept.Spec.Mode.Button == Cand.Result.Spec.Mode.Button &&
+                Kept.Spec.Mode.Move == Cand.Result.Spec.Mode.Move) {
+                const float Ox = Kept.Spec.Origin.X - Cand.Result.Spec.Origin.X;
+                const float Oy = Kept.Spec.Origin.Y - Cand.Result.Spec.Origin.Y;
+                const float Dyaw = std::fabs(Kept.Spec.ViewAngle.Yaw - Cand.Result.Spec.ViewAngle.Yaw);
+                const float Dpitch =
+                    std::fabs(Kept.Spec.ViewAngle.Pitch - Cand.Result.Spec.ViewAngle.Pitch);
+                if (Ox * Ox + Oy * Oy < 24.0f * 24.0f && Dyaw < 3.0f && Dpitch < 3.0f) {
+                    Duplicate = true;
+                    break;
+                }
+            }
+        }
+        if (!Duplicate) {
+            Result.TopCandidates.push_back(Cand.Result);
+        }
     }
     Result.TotalTrials = TotalTrials.load(std::memory_order_acquire);
     Result.SpotsSearched = SpotsDone.load(std::memory_order_acquire);

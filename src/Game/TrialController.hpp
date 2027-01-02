@@ -108,6 +108,8 @@ public:
                m_State != TrialState::BgSearching && m_State != TrialState::PickingTarget;
     }
     [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
+    [[nodiscard]] bool NextLineup(std::size_t& OutIndex, std::size_t& OutTotal,
+                                  TrialResult& OutResult) noexcept;
     [[nodiscard]] int GetTrialCount() const noexcept;
 
 private:
@@ -139,6 +141,9 @@ private:
     bool m_StabNudged = false;
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
+    std::vector<TrialResult> m_VerifiedLineups;
+    std::vector<TrialResult> m_SavedLineups;
+    std::size_t m_CurrentLineupIdx = 0;
     bool m_DemoTrackSmoke = false;
     struct FuzzCase {
         ThrowSpec Spec{};
