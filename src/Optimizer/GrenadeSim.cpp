@@ -1,5 +1,7 @@
 #include "Optimizer/GrenadeSim.hpp"
 
+#include "Map/MapGeometry.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -11,29 +13,33 @@ constexpr float kTickDt = 1.0f / 64.0f;
 constexpr int kMaxTicks = 64 * 10;
 constexpr float kGravity = 800.0f * 0.4f; // sv_gravity * 0.4
 constexpr float kEyeHeight = 64.0f;
-constexpr float kElasticity = 0.434375f;
-constexpr float kTangentialScale = 0.49375f;
+constexpr float kThrowSpeed = 675.0f;      // Exact CS2 CBaseCSGrenade: clamp(750 * 0.9, 15, 750)
+constexpr float kJumpVelZ = 301.993377f; // Exact CS2 sv_jump_impulse (applied directly, no 1.25x)
+constexpr float kElasticity = 0.45f;     // Exact CS2 default surface elasticity
+constexpr float kTangentialScale = 0.45f;
+constexpr float kBounceNormalScale = kTangentialScale + kElasticity;
 constexpr float kHullHalfExtent = 2.0f;
 constexpr float kBloomSpeedThreshold = 20.0f;
-constexpr float kPitchOffsetDeg = 9.75f;
+constexpr float kBloomSpeedSq = kBloomSpeedThreshold * kBloomSpeedThreshold;
+constexpr float kPitchOffsetDeg = 10.0f;
 
-[[nodiscard]] float Dot(Vec3 A, Vec3 B) noexcept {
+[[nodiscard]] inline float Dot(Vec3 A, Vec3 B) noexcept {
     return A.X * B.X + A.Y * B.Y + A.Z * B.Z;
 }
 
-[[nodiscard]] float Length(Vec3 V) noexcept {
-    return std::sqrt(Dot(V, V));
-}
-
-[[nodiscard]] Vec3 AngleToForward(float PitchDeg, float YawDeg) noexcept {
+[[nodiscard]] inline Vec3 AngleToForward(float PitchDeg, float YawDeg) noexcept {
     const float Pitch = PitchDeg * kDegToRad;
     const float Yaw = YawDeg * kDegToRad;
     const float CosP = std::cos(Pitch);
     return Vec3{CosP * std::cos(Yaw), CosP * std::sin(Yaw), -std::sin(Pitch)};
 }
-} // namespace
 
-std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer) noexcept {
+template <typename TracerT>
+[[nodiscard]] std::optional<Vec3> SimulateSmokeImpl(const ThrowSpec& Spec, const TracerT& Tracer,
+                                                    float* OutFlightSeconds) noexcept {
+    if (OutFlightSeconds != nullptr) {
+        *OutFlightSeconds = 0.0f;
+    }
     float Ratio = 1.0f;
     if (Spec.Mode.Button == ButtonMode::LmbRmb) {
         Ratio = 0.5f;
@@ -41,7 +47,7 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
         Ratio = 0.0f;
     }
     const float Strength = 0.3f + 0.7f * Ratio;
-    const float ThrowSpeed = 630.0f * Strength;
+    const float ThrowSpeed = kThrowSpeed * Strength;
 
     float AdjPitch = Spec.ViewAngle.Pitch;
     AdjPitch -= (90.0f - std::abs(AdjPitch)) * (kPitchOffsetDeg / 90.0f);
@@ -53,7 +59,7 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
     Vec3 PlayerVel{};
     if (Spec.Mode.Move == MoveMode::Jump || Spec.Mode.Move == MoveMode::WJump ||
         Spec.Mode.Move == MoveMode::RunJump) {
-        PlayerVel.Z = 280.0f; // * 1.25 = 350.0 u/s calibrated CS2 jumpthrow Z impulse
+        PlayerVel.Z = kJumpVelZ;
     }
     if (Spec.Mode.Move == MoveMode::WJump) {
         PlayerVel.X = ForwardXY.X * 245.0f;
@@ -64,54 +70,98 @@ std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tra
         PlayerVel.Y = ForwardXY.Y * 245.0f * Ramp;
     }
 
-    // Approximate player displacement during run-up before release.
-    Vec3 Pos{
-        Spec.Origin.X + Forward.X * 16.0f,
-        Spec.Origin.Y + Forward.Y * 16.0f,
-        Spec.Origin.Z + kEyeHeight + Forward.Z * 16.0f,
-    };
+    // Approximate player displacement during run-up before release (wall-checked).
+    Vec3 ThrowOrigin = Spec.Origin;
     if (Spec.Mode.Move == MoveMode::Run || Spec.Mode.Move == MoveMode::RunJump) {
         const float RunTime = static_cast<float>(Spec.RunTicks) * kTickDt;
-        Pos.X += PlayerVel.X * RunTime * 0.7f;
-        Pos.Y += PlayerVel.Y * RunTime * 0.7f;
+        const Vec3 Delta{PlayerVel.X * RunTime * 0.7f, PlayerVel.Y * RunTime * 0.7f, 0.0f};
+        const Vec3 ChestStart{Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 36.0f};
+        const Vec3 ChestEnd{ChestStart.X + Delta.X, ChestStart.Y + Delta.Y, ChestStart.Z};
+        const TraceHit RunWall = Tracer.TraceHull(ChestStart, ChestEnd, 0.0f);
+        if (RunWall.Fraction < 0.95f) {
+            // Player would slam into a wall during the run-up; reject phantom throw.
+            return std::nullopt;
+        }
+        ThrowOrigin.X += Delta.X;
+        ThrowOrigin.Y += Delta.Y;
+    }
+
+    const Vec3 EyePos{ThrowOrigin.X, ThrowOrigin.Y, ThrowOrigin.Z + kEyeHeight};
+    const Vec3 SpawnTarget{
+        EyePos.X + Forward.X * 16.0f,
+        EyePos.Y + Forward.Y * 16.0f,
+        EyePos.Z + Forward.Z * 16.0f,
+    };
+    const TraceHit SpawnTrace = Tracer.TraceHull(EyePos, SpawnTarget, kHullHalfExtent);
+    Vec3 Pos = SpawnTrace.EndPos;
+    if (SpawnTrace.Fraction < 1.0f) {
+        Pos.X += SpawnTrace.Normal.X * 0.2f;
+        Pos.Y += SpawnTrace.Normal.Y * 0.2f;
+        Pos.Z += SpawnTrace.Normal.Z * 0.2f;
     }
 
     Vec3 Vel{
         Forward.X * ThrowSpeed + PlayerVel.X * 1.25f,
         Forward.Y * ThrowSpeed + PlayerVel.Y * 1.25f,
-        Forward.Z * ThrowSpeed + PlayerVel.Z * 1.25f,
+        Forward.Z * ThrowSpeed + PlayerVel.Z,
     };
 
     for (int Tick = 0; Tick < kMaxTicks; ++Tick) {
-        const Vec3 NextPos{
-            Pos.X + Vel.X * kTickDt,
-            Pos.Y + Vel.Y * kTickDt,
-            Pos.Z + Vel.Z * kTickDt - 0.5f * kGravity * kTickDt * kTickDt,
-        };
-        Vel.Z -= kGravity * kTickDt;
+        float RemainingDt = kTickDt;
+        for (int Sub = 0; Sub < 4 && RemainingDt > 1e-6f; ++Sub) {
+            const float HalfG = 0.5f * kGravity * RemainingDt;
+            Vel.Z -= HalfG;
 
-        const TraceHit Hit = Tracer.TraceHull(Pos, NextPos, kHullHalfExtent);
-        Pos = Hit.EndPos;
+            const Vec3 NextPos{
+                Pos.X + Vel.X * RemainingDt,
+                Pos.Y + Vel.Y * RemainingDt,
+                Pos.Z + Vel.Z * RemainingDt,
+            };
 
-        if (Hit.Fraction < 1.0f) {
+            const TraceHit Hit = Tracer.TraceHull(Pos, NextPos, kHullHalfExtent);
+            Pos = Hit.EndPos;
+
+            if (Hit.Fraction >= 1.0f) {
+                Vel.Z -= HalfG;
+                break;
+            }
+
+            // Apply exact gravity over elapsed substep (RemainingDt * Hit.Fraction),
+            // undoing the unused portion of the pre-trace HalfG.
+            Vel.Z += HalfG - kGravity * RemainingDt * Hit.Fraction;
             Pos.X += Hit.Normal.X * 0.1f;
             Pos.Y += Hit.Normal.Y * 0.1f;
             Pos.Z += Hit.Normal.Z * 0.1f;
 
-            // Calibrated Source 2 bounce: split normal & tangential components
+            // Source 2 ResolveFlyCollisionBounce: PhysicsClipVelocity(2.0) * 0.45
             const float Vn = Dot(Vel, Hit.Normal);
-            const Vec3 VnVec{Hit.Normal.X * Vn, Hit.Normal.Y * Vn, Hit.Normal.Z * Vn};
-            const Vec3 VtVec{Vel.X - VnVec.X, Vel.Y - VnVec.Y, Vel.Z - VnVec.Z};
-            Vel.X = VtVec.X * kTangentialScale - VnVec.X * kElasticity;
-            Vel.Y = VtVec.Y * kTangentialScale - VnVec.Y * kElasticity;
-            Vel.Z = VtVec.Z * kTangentialScale - VnVec.Z * kElasticity;
+            if (Vn < 0.0f) {
+                const float Push = Vn * kBounceNormalScale;
+                Vel.X = Vel.X * kTangentialScale - Hit.Normal.X * Push;
+                Vel.Y = Vel.Y * kTangentialScale - Hit.Normal.Y * Push;
+                Vel.Z = Vel.Z * kTangentialScale - Hit.Normal.Z * Push;
+            }
 
-            if (Hit.Normal.Z > 0.7f && Length(Vel) < kBloomSpeedThreshold) {
+            if (Hit.Normal.Z > 0.7f && Dot(Vel, Vel) < kBloomSpeedSq) {
+                if (OutFlightSeconds != nullptr) {
+                    *OutFlightSeconds = static_cast<float>(Tick + 1) * kTickDt;
+                }
                 return Pos;
             }
+
+            RemainingDt *= (1.0f - Hit.Fraction);
         }
     }
     return std::nullopt;
+}
+} // namespace
+
+std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer,
+                                  float* OutFlightSeconds) noexcept {
+    if (const auto* Geo = dynamic_cast<const Map::MapGeometry*>(&Tracer)) {
+        return SimulateSmokeImpl(Spec, *Geo, OutFlightSeconds);
+    }
+    return SimulateSmokeImpl(Spec, Tracer, OutFlightSeconds);
 }
 
 TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWorldTracer& Tracer,
@@ -125,30 +175,30 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
     float StepYaw = 2.0f;
     int Evals = 0;
 
-    while (Evals < MaxEvals && (StepPitch >= 0.05f || StepYaw >= 0.05f)) {
+    while (Evals < MaxEvals && (StepPitch >= 0.03f || StepYaw >= 0.03f)) {
         bool Improved = false;
-        const Angle Offsets[4] = {
-            {StepPitch, 0.0f},
-            {-StepPitch, 0.0f},
-            {0.0f, StepYaw},
-            {0.0f, -StepYaw},
+        const Angle Offsets[8] = {
+            {StepPitch, 0.0f},     {-StepPitch, 0.0f},     {0.0f, StepYaw},
+            {0.0f, -StepYaw},      {StepPitch, StepYaw},   {StepPitch, -StepYaw},
+            {-StepPitch, StepYaw}, {-StepPitch, -StepYaw},
         };
         for (const auto& Off : Offsets) {
             if (Evals >= MaxEvals) {
                 break;
             }
             ThrowSpec Cand = Best.Spec;
-            Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+            Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
             Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
 
             ++Evals;
-            const auto Landing = SimulateSmoke(Cand, Tracer);
+            float FlightSec = 0.0f;
+            const auto Landing = SimulateSmoke(Cand, Tracer, &FlightSec);
             if (!Landing.has_value()) {
                 continue;
             }
             const double Loss = ComputeLoss(*Landing, Target);
             if (Loss < Best.Loss) {
-                Best = TrialResult{Cand, Landing, Loss, false};
+                Best = TrialResult{Cand, Landing, Loss, false, FlightSec};
                 Improved = true;
             }
         }
@@ -169,7 +219,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             OutNudgeDir = Angle{0.0f, 0.0f};
             for (const auto& Off : StabOffs) {
                 ThrowSpec P = Spec;
-                P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
                 P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
                 const auto L = SimulateSmoke(P, Tracer);
                 if (L.has_value() && ComputeLoss(*L, Target) <= StabLimit) {
@@ -188,9 +238,10 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             for (const float Scale : {1.25f, 2.0f, 3.0f}) {
                 ThrowSpec Cand = Best.Spec;
                 Cand.ViewAngle.Pitch =
-                    std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 10.0f);
+                    std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 45.0f);
                 Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + NudgeDir.Yaw * Scale);
-                const auto Landing = SimulateSmoke(Cand, Tracer);
+                float CandFlight = 0.0f;
+                const auto Landing = SimulateSmoke(Cand, Tracer, &CandFlight);
                 if (!Landing.has_value()) {
                     continue;
                 }
@@ -202,7 +253,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
                 Angle UnusedDir{};
                 EvalStability(Cand, CandPassed, UnusedDir);
                 if (CandPassed > BestPassed) {
-                    Best = TrialResult{Cand, Landing, Loss, false};
+                    Best = TrialResult{Cand, Landing, Loss, false, CandFlight};
                     BestPassed = CandPassed;
                     if (BestPassed == 4) {
                         break;

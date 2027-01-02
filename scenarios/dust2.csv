@@ -1,0 +1,6 @@
+# name,map,eye_x,eye_y,eye_z,target_x,target_y,target_z
+Dust2 T-Spawn -> Xbox,de_dust2,-299.97,-1163.97,77.68,-304.31,1429.91,-27.97
+Dust2 T-Spawn -> Long Corner,de_dust2,-299.97,-1163.96,77.68,708.36,563.22,0.57
+Dust2 Elevator -> Long Doors,de_dust2,1004.97,2379.97,27.47,539.07,650.85,1.42
+Dust2 Long A -> A-Ramp,de_dust2,953.48,1035.20,0.21,1146.50,2150.62,3.57
+Dust2 T-Spawn -> Double Doors,de_dust2,-420.18,-840.51,93.78,-406.90,1633.00,-126.10

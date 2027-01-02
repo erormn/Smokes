@@ -58,24 +58,159 @@ struct Aabb {
     return {V.X * Inv, V.Y * Inv, V.Z * Inv};
 }
 
-[[nodiscard]] bool IntersectAabb(const BvhNode& Node, Vec3 Origin, Vec3 InvDir,
-                                 float TMax) noexcept {
-    const float Tx1 = (Node.BoundsMin[0] - Origin.X) * InvDir.X;
-    const float Tx2 = (Node.BoundsMax[0] - Origin.X) * InvDir.X;
-    float TMin = std::min(Tx1, Tx2);
-    float TFar = std::max(Tx1, Tx2);
+[[nodiscard]] inline bool IntersectAabb(const BvhNode& Node, Vec3 Origin, Vec3 InvDir,
+                                        uint32_t SignMask, float TMax, float Pad,
+                                        float& OutTMin) noexcept {
+    const float MinX = Node.BoundsMin[0] - Pad;
+    const float MaxX = Node.BoundsMax[0] + Pad;
+    const bool NegX = (SignMask & 1u) != 0u;
+    float TMin = ((NegX ? MaxX : MinX) - Origin.X) * InvDir.X;
+    float TFar = ((NegX ? MinX : MaxX) - Origin.X) * InvDir.X;
 
-    const float Ty1 = (Node.BoundsMin[1] - Origin.Y) * InvDir.Y;
-    const float Ty2 = (Node.BoundsMax[1] - Origin.Y) * InvDir.Y;
-    TMin = std::max(TMin, std::min(Ty1, Ty2));
-    TFar = std::min(TFar, std::max(Ty1, Ty2));
+    const float MinY = Node.BoundsMin[1] - Pad;
+    const float MaxY = Node.BoundsMax[1] + Pad;
+    const bool NegY = ((SignMask >> 1u) & 1u) != 0u;
+    const float TyMin = ((NegY ? MaxY : MinY) - Origin.Y) * InvDir.Y;
+    const float TyMax = ((NegY ? MinY : MaxY) - Origin.Y) * InvDir.Y;
+    TMin = std::max(TMin, TyMin);
+    TFar = std::min(TFar, TyMax);
 
-    const float Tz1 = (Node.BoundsMin[2] - Origin.Z) * InvDir.Z;
-    const float Tz2 = (Node.BoundsMax[2] - Origin.Z) * InvDir.Z;
-    TMin = std::max(TMin, std::min(Tz1, Tz2));
-    TFar = std::min(TFar, std::max(Tz1, Tz2));
+    const float MinZ = Node.BoundsMin[2] - Pad;
+    const float MaxZ = Node.BoundsMax[2] + Pad;
+    const bool NegZ = ((SignMask >> 2u) & 1u) != 0u;
+    const float TzMin = ((NegZ ? MaxZ : MinZ) - Origin.Z) * InvDir.Z;
+    const float TzMax = ((NegZ ? MinZ : MaxZ) - Origin.Z) * InvDir.Z;
+    TMin = std::max(TMin, TzMin);
+    TFar = std::min(TFar, TzMax);
 
+    OutTMin = TMin;
     return TFar >= std::max(0.0f, TMin) && TMin <= TMax;
+}
+
+[[nodiscard]] bool PointInTriangle(Vec3 P, Vec3 V0, Vec3 V1, Vec3 V2, Vec3 N) noexcept {
+    const Vec3 C0 = Cross(Sub(V1, V0), Sub(P, V0));
+    if (Dot(N, C0) < -1e-4f) {
+        return false;
+    }
+    const Vec3 C1 = Cross(Sub(V2, V1), Sub(P, V1));
+    if (Dot(N, C1) < -1e-4f) {
+        return false;
+    }
+    const Vec3 C2 = Cross(Sub(V0, V2), Sub(P, V2));
+    return Dot(N, C2) >= -1e-4f;
+}
+
+[[nodiscard]] bool SweepSphereTriangle(Vec3 Origin, Vec3 Dir, float Radius, Vec3 V0, Vec3 V1,
+                                       Vec3 V2, float BestT, float& OutT,
+                                       Vec3& OutNormal) noexcept {
+    const Vec3 E1 = Sub(V1, V0);
+    const Vec3 E2 = Sub(V2, V0);
+    const Vec3 RawN = Cross(E1, E2);
+    const float NLenSq = Dot(RawN, RawN);
+    if (NLenSq <= 1e-12f) {
+        return false;
+    }
+    const float InvNLen = 1.0f / std::sqrt(NLenSq);
+    Vec3 N = Scale(RawN, InvNLen);
+
+    float SignedDist0 = Dot(Sub(Origin, V0), N);
+    if (SignedDist0 < 0.0f) {
+        N = {-N.X, -N.Y, -N.Z};
+        SignedDist0 = -SignedDist0;
+    }
+    const float NdotD = Dot(Dir, N);
+
+    // Quick plane-slab rejection: if starting above R and moving away/parallel, cannot hit.
+    if (SignedDist0 > Radius) {
+        if (NdotD >= -1e-7f) {
+            return false;
+        }
+        const float T0 = (Radius - SignedDist0) / NdotD;
+        if (T0 > BestT) {
+            return false;
+        }
+        const Vec3 Contact = Sub(Add(Origin, Scale(Dir, T0)), Scale(N, Radius));
+        if (PointInTriangle(Contact, V0, V1, V2, N)) {
+            OutT = T0;
+            OutNormal = N;
+            return true;
+        }
+    }
+
+    // Sphere misses triangle interior on plane contact (or starts within R of plane):
+    // test swept sphere against the 3 vertices and 3 edges.
+    float LocalBestT = BestT;
+    Vec3 LocalBestDelta{};
+    bool Hit = false;
+
+    const float DirLenSq = Dot(Dir, Dir);
+    const float RadiusSq = Radius * Radius;
+    if (DirLenSq <= 1e-12f) {
+        return false;
+    }
+
+    const Vec3 Verts[3] = {V0, V1, V2};
+    for (int I = 0; I < 3; ++I) {
+        const Vec3 Oc = Sub(Origin, Verts[I]);
+        const float B = Dot(Dir, Oc);
+        if (B >= 0.0f) {
+            continue;
+        }
+        const float C = Dot(Oc, Oc) - RadiusSq;
+        const float Disc = B * B - DirLenSq * C;
+        if (Disc < 0.0f) {
+            continue;
+        }
+        const float T = (-B - std::sqrt(Disc)) / DirLenSq;
+        if (T >= 0.0f && T < LocalBestT) {
+            LocalBestT = T;
+            LocalBestDelta = Sub(Add(Origin, Scale(Dir, T)), Verts[I]);
+            Hit = true;
+        }
+    }
+
+    for (int I = 0; I < 3; ++I) {
+        const Vec3 A = Verts[I];
+        const Vec3 Bpt = Verts[(I + 1) % 3];
+        const Vec3 Edge = Sub(Bpt, A);
+        const float EdgeLenSq = Dot(Edge, Edge);
+        if (EdgeLenSq <= 1e-12f) {
+            continue;
+        }
+        const float InvEdgeLenSq = 1.0f / EdgeLenSq;
+        const Vec3 DirPerp = Sub(Dir, Scale(Edge, Dot(Dir, Edge) * InvEdgeLenSq));
+        const Vec3 Oc = Sub(Origin, A);
+        const Vec3 OcPerp = Sub(Oc, Scale(Edge, Dot(Oc, Edge) * InvEdgeLenSq));
+
+        const float QA = Dot(DirPerp, DirPerp);
+        const float QB = Dot(DirPerp, OcPerp);
+        if (QA <= 1e-12f || QB >= 0.0f) {
+            continue;
+        }
+        const float QC = Dot(OcPerp, OcPerp) - RadiusSq;
+        const float Disc = QB * QB - QA * QC;
+        if (Disc < 0.0f) {
+            continue;
+        }
+        const float T = (-QB - std::sqrt(Disc)) / QA;
+        if (T >= 0.0f && T < LocalBestT) {
+            const Vec3 HitCenter = Add(Origin, Scale(Dir, T));
+            const float S = Dot(Sub(HitCenter, A), Edge) * InvEdgeLenSq;
+            if (S > 0.0f && S < 1.0f) {
+                const Vec3 Closest = Add(A, Scale(Edge, S));
+                LocalBestT = T;
+                LocalBestDelta = Sub(HitCenter, Closest);
+                Hit = true;
+            }
+        }
+    }
+
+    if (Hit) {
+        OutT = LocalBestT;
+        OutNormal = Normalize(LocalBestDelta);
+        return true;
+    }
+    return false;
 }
 
 [[nodiscard]] bool IntersectTriangle(Vec3 Origin, Vec3 Dir, Vec3 V0, Vec3 V1, Vec3 V2, float BestT,
@@ -293,8 +428,7 @@ bool MapGeometry::SaveToFile(const std::filesystem::path& Path) const {
     return static_cast<bool>(Out);
 }
 
-Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
-                                           float /*HalfExtent*/) const noexcept {
+Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End, float HalfExtent) const noexcept {
     Optimizer::TraceHit Result{};
     Result.EndPos = End;
     Result.Normal = {0.0f, 0.0f, 1.0f};
@@ -309,10 +443,19 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
     const float SafeInvY = (std::fabs(Dir.Y) > 1e-12f) ? (1.0f / Dir.Y) : 1e30f;
     const float SafeInvZ = (std::fabs(Dir.Z) > 1e-12f) ? (1.0f / Dir.Z) : 1e30f;
     const Vec3 InvDir{SafeInvX, SafeInvY, SafeInvZ};
+    const uint32_t SignMask = (SafeInvX < 0.0f ? 1u : 0u) | (SafeInvY < 0.0f ? 2u : 0u) |
+                              (SafeInvZ < 0.0f ? 4u : 0u);
+    const bool UseSphere = (HalfExtent > 0.01f);
+    const float Pad = UseSphere ? HalfExtent : 0.0f;
 
     float BestT = 1.0f;
     Vec3 BestNorm = {0.0f, 0.0f, 1.0f};
     bool HitAny = false;
+
+    float RootTMin = 0.0f;
+    if (!IntersectAabb(m_Nodes[0], Start, InvDir, SignMask, BestT, Pad, RootTMin)) {
+        return Result;
+    }
 
     std::array<uint32_t, 64> Stack{};
     int StackTop = 0;
@@ -321,10 +464,6 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
     while (StackTop > 0) {
         const uint32_t NodeIdx = Stack[--StackTop];
         const BvhNode& Node = m_Nodes[NodeIdx];
-
-        if (!IntersectAabb(Node, Start, InvDir, BestT)) {
-            continue;
-        }
 
         if (Node.TriCount > 0) {
             for (uint32_t i = 0; i < Node.TriCount; ++i) {
@@ -335,16 +474,44 @@ Optimizer::TraceHit MapGeometry::TraceHull(Vec3 Start, Vec3 End,
 
                 float T = 0.0f;
                 Vec3 N{};
-                if (IntersectTriangle(Start, Dir, V0, V1, V2, BestT, T, N)) {
+                const bool Hit =
+                    UseSphere ? SweepSphereTriangle(Start, Dir, HalfExtent, V0, V1, V2, BestT, T, N)
+                              : IntersectTriangle(Start, Dir, V0, V1, V2, BestT, T, N);
+                if (Hit) {
                     BestT = T;
                     BestNorm = N;
                     HitAny = true;
                 }
             }
         } else {
-            if (StackTop + 2 <= static_cast<int>(Stack.size())) {
-                Stack[StackTop++] = Node.LeftOrFirstTri + 1;
-                Stack[StackTop++] = Node.LeftOrFirstTri;
+            const uint32_t LeftIdx = Node.LeftOrFirstTri;
+            const uint32_t RightIdx = LeftIdx + 1u;
+            float LeftT = 0.0f;
+            float RightT = 0.0f;
+            const bool HitL =
+                IntersectAabb(m_Nodes[LeftIdx], Start, InvDir, SignMask, BestT, Pad, LeftT);
+            const bool HitR =
+                IntersectAabb(m_Nodes[RightIdx], Start, InvDir, SignMask, BestT, Pad, RightT);
+
+            if (HitL && HitR) {
+                if (StackTop + 2 <= static_cast<int>(Stack.size())) {
+                    // Push farther child first so nearer child is popped first (front-to-back).
+                    if (LeftT <= RightT) {
+                        Stack[StackTop++] = RightIdx;
+                        Stack[StackTop++] = LeftIdx;
+                    } else {
+                        Stack[StackTop++] = LeftIdx;
+                        Stack[StackTop++] = RightIdx;
+                    }
+                }
+            } else if (HitL) {
+                if (StackTop < static_cast<int>(Stack.size())) {
+                    Stack[StackTop++] = LeftIdx;
+                }
+            } else if (HitR) {
+                if (StackTop < static_cast<int>(Stack.size())) {
+                    Stack[StackTop++] = RightIdx;
+                }
             }
         }
     }

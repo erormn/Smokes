@@ -2,6 +2,8 @@
 
 #include "Game/Offsets.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <thread>
 
@@ -43,6 +45,12 @@ bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexc
                             ? Inst->m_Hook.GetOriginal<OrigFn>()(Input, Slot, Active)
                             : false;
 
+    static auto s_LastFrameTime = std::chrono::steady_clock::now();
+    const auto Now = std::chrono::steady_clock::now();
+    const float RealDt =
+        std::clamp(std::chrono::duration<float>(Now - s_LastFrameTime).count(), 0.0f, 0.1f);
+    s_LastFrameTime = Now;
+
     if (auto* Ctrl = s_Controller.load(std::memory_order_acquire);
         Ctrl != nullptr && Ctrl->IsActive()) {
         InputButtons Buttons{};
@@ -53,7 +61,7 @@ bool __fastcall CreateMoveHook::Detour(void* Input, int Slot, bool Active) noexc
             View.Pitch = ViewAngles[0];
             View.Yaw = ViewAngles[1];
         }
-        Ctrl->OnTick(Buttons, View, 1.0f / 64.0f);
+        Ctrl->OnTick(Buttons, View, RealDt);
         if (Input != nullptr && Ctrl->WantsViewOverride()) {
             auto* ViewAngles = reinterpret_cast<float*>(static_cast<std::byte*>(Input) +
                                                         PatternTable::kInputViewAnglesOffset);

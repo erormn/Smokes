@@ -19,8 +19,8 @@ public:
                                              float HalfExtent) const noexcept = 0;
 };
 
-[[nodiscard]] std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec,
-                                                const IWorldTracer& Tracer) noexcept;
+[[nodiscard]] std::optional<Vec3> SimulateSmoke(const ThrowSpec& Spec, const IWorldTracer& Tracer,
+                                                float* OutFlightSeconds = nullptr) noexcept;
 
 [[nodiscard]] TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target,
                                        const IWorldTracer& Tracer, int MaxEvals = 32,

@@ -82,6 +82,7 @@ public:
     void ToggleTargetPick(PickKind Kind, std::function<void(Vec3, float)> OnPicked) noexcept;
     void OnPickScroll(int WheelNotches) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
+    void StartFuzz(Vec3 Origin, int Count, bool JumpOnly = false) noexcept;
     void Stop() noexcept;
 
     void OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept;
@@ -107,6 +108,8 @@ public:
                m_State != TrialState::BgSearching && m_State != TrialState::PickingTarget;
     }
     [[nodiscard]] std::optional<TrialResult> GetBestResult() const noexcept;
+    [[nodiscard]] bool NextLineup(std::size_t& OutIndex, std::size_t& OutTotal,
+                                  TrialResult& OutResult) noexcept;
     [[nodiscard]] int GetTrialCount() const noexcept;
 
 private:
@@ -138,6 +141,21 @@ private:
     bool m_StabNudged = false;
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
+    std::vector<TrialResult> m_VerifiedLineups;
+    std::vector<TrialResult> m_SavedLineups;
+    std::size_t m_CurrentLineupIdx = 0;
+    bool m_DemoTrackSmoke = false;
+    struct FuzzCase {
+        ThrowSpec Spec{};
+        Vec3 SimLand{};
+        float SimFlightSec = 0.0f;
+    };
+    bool m_IsFuzzing = false;
+    std::vector<FuzzCase> m_FuzzQueue;
+    std::size_t m_FuzzIdx = 0;
+    std::vector<double> m_FuzzErrors;
+    double m_FuzzMaxErr = 0.0;
+    std::string m_FuzzWorstLine;
     PickKind m_PickKind = PickKind::Target;
     std::atomic<int> m_ActivePickKind{0}; // 0=Target, 1=Origin
     std::atomic<float> m_PickTargetRadius{25.0f};
@@ -157,7 +175,8 @@ private:
     int m_BgSpotsSearched = 0;
     std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
     std::optional<ThrowSpec> m_CurrentSpec;
-    int m_StateTicks = 0;
+    float m_StateElapsed = 0.0f;
+    int m_StateSubStep = 0;
     float m_FlightElapsed = 0.0f;
 };
 

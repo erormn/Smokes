@@ -44,6 +44,38 @@ using CreateInterfaceFn = void* (*)(const char* Name, int* ReturnCode);
         return {};
     }
 }
+[[nodiscard]] std::filesystem::path GetAssetSearchStartDir() noexcept {
+    try {
+        std::error_code Ec;
+        const auto MetaPath = std::filesystem::temp_directory_path(Ec) / "smokefish_origin.txt";
+        if (!Ec && std::filesystem::exists(MetaPath, Ec)) {
+            std::FILE* F = nullptr;
+            if (::fopen_s(&F, MetaPath.string().c_str(), "rb") == 0 && F != nullptr) {
+                char Buf[512]{};
+                const std::size_t N = std::fread(Buf, 1, sizeof(Buf) - 1, F);
+                std::fclose(F);
+                if (N > 0) {
+                    std::filesystem::path OriginDir(std::string(Buf, N));
+                    if (std::filesystem::exists(OriginDir, Ec)) {
+                        return OriginDir;
+                    }
+                }
+            }
+        }
+        HMODULE SelfMod = nullptr;
+        if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                 reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) != 0 &&
+            SelfMod != nullptr) {
+            wchar_t DllPathBuf[MAX_PATH]{};
+            if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) != 0) {
+                return std::filesystem::path(DllPathBuf).parent_path();
+            }
+        }
+    } catch (...) {
+    }
+    return {};
+}
 } // namespace
 
 bool Cs2GameBridge::Initialize() noexcept {
@@ -85,6 +117,18 @@ bool Cs2GameBridge::Initialize() noexcept {
         const auto Rel = *reinterpret_cast<const std::int32_t*>(
             reinterpret_cast<const std::uint8_t*>(CallSite) + 1);
         m_HudChatPrintfFn = reinterpret_cast<std::uint8_t*>(CallSite) + 5 + Rel;
+
+        // Inside HudChatPrintf, locate `44 8B C3 E8 <rel32>` (mov r8d, ebx; call AppendChatText)
+        // which accepts raw Panorama HTML when its 4th parameter is non-empty.
+        const auto* FnBytes = static_cast<const std::uint8_t*>(m_HudChatPrintfFn);
+        for (std::size_t Off = 0xB0; Off < 0x110; ++Off) {
+            if (FnBytes[Off] == 0x44 && FnBytes[Off + 1] == 0x8B && FnBytes[Off + 2] == 0xC3 &&
+                FnBytes[Off + 3] == 0xE8) {
+                const auto AppendRel = *reinterpret_cast<const std::int32_t*>(FnBytes + Off + 4);
+                m_HudChatAppendFn = const_cast<std::uint8_t*>(FnBytes + Off + 8 + AppendRel);
+                break;
+            }
+        }
     }
     if (m_ExecuteClientCmdFn == nullptr && m_EngineClient != nullptr) {
         auto** VTable = *reinterpret_cast<void***>(m_EngineClient);
@@ -130,20 +174,10 @@ bool Cs2GameBridge::LoadOfflineMap(std::string_view MapName) noexcept {
         return false;
     }
 
-    HMODULE SelfMod = nullptr;
-    if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                             reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) == 0 ||
-        SelfMod == nullptr) {
+    std::filesystem::path Dir = GetAssetSearchStartDir();
+    if (Dir.empty()) {
         return false;
     }
-
-    wchar_t DllPathBuf[MAX_PATH]{};
-    if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) == 0) {
-        return false;
-    }
-
-    std::filesystem::path Dir = std::filesystem::path(DllPathBuf).parent_path();
     const std::string FileName = Clean + ".s2mg";
     for (int Depth = 0; Depth < 5 && !Dir.empty(); ++Depth) {
         const auto Candidate = Dir / "maps" / FileName;
@@ -178,6 +212,7 @@ void Cs2GameBridge::Shutdown() noexcept {
     m_Tier0WarningFn = nullptr;
     m_FindHudElementFn = nullptr;
     m_HudChatPrintfFn = nullptr;
+    m_HudChatAppendFn = nullptr;
     m_DebugDrawCircleFn = nullptr;
     m_DebugDrawLineFn = nullptr;
     {
@@ -287,6 +322,27 @@ void Cs2GameBridge::PrintHudChatOnly(std::string_view Msg) noexcept {
     }
 }
 
+bool Cs2GameBridge::PrintHudChatHtml(std::string_view HtmlMsg) noexcept {
+    if (HtmlMsg.empty() || m_FindHudElementFn == nullptr || m_HudChatAppendFn == nullptr) {
+        return false;
+    }
+    using FindHudFn = void*(__fastcall*)(const char*);
+    void* ChatElem = reinterpret_cast<FindHudFn>(m_FindHudElementFn)("CCSGO_HudVoiceStatus");
+    if (ChatElem == nullptr) {
+        return false;
+    }
+    // AppendChatText expects the CCSGO_HudVoiceStatus base pointer (CHudElement - 0x20).
+    void* HudChatBase = static_cast<std::uint8_t*>(ChatElem) - 0x20;
+    char Buf[768];
+    const std::size_t Len = (HtmlMsg.size() < sizeof(Buf) - 1) ? HtmlMsg.size() : (sizeof(Buf) - 1);
+    std::memcpy(Buf, HtmlMsg.data(), Len);
+    Buf[Len] = '\0';
+
+    using AppendChatTextFn = void(__fastcall*)(void*, const char*, int, const char*);
+    reinterpret_cast<AppendChatTextFn>(m_HudChatAppendFn)(HudChatBase, Buf, 0, "1");
+    return true;
+}
+
 void Cs2GameBridge::PrintConsoleOnly(std::string_view Msg) noexcept {
     if (m_Tier0MsgFn == nullptr || Msg.empty()) {
         return;
@@ -380,15 +436,6 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,
         return Out;
     }
 
-    // Source 2 Ray_t (0x2C bytes): Start(0x00), Mins(0x0C), Maxs(0x18), Type(0x28)=1 (Hull)
-    struct alignas(16) Source2Ray {
-        Vec3 Start{};
-        Vec3 Mins{};
-        Vec3 Maxs{};
-        float Pad = 0.0f;
-        std::uint8_t Type = 1;
-        std::uint8_t Pad2[7]{};
-    };
     struct alignas(16) Source2TraceFilter {
         std::byte Raw[0x50]{};
     };
@@ -396,10 +443,7 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,
         std::byte Raw[0xC0]{};
     };
 
-    Source2Ray Ray{};
-    Ray.Mins = Vec3{-HalfExtent, -HalfExtent, -HalfExtent};
-    Ray.Maxs = Vec3{HalfExtent, HalfExtent, HalfExtent};
-    Ray.Type = 0; // RAY_TYPE_LINE (0=Line, 1=Sphere, 2=Hull)
+    const Source2Ray Ray = BuildSource2Ray(HalfExtent);
 
     Source2TraceFilter Filter{};
     if (m_TraceInitFilterFn != nullptr) {
@@ -441,5 +485,37 @@ Optimizer::TraceHit Cs2GameBridge::TraceHull(Vec3 Start, Vec3 End,
     } catch (...) {
         return {};
     }
+}
+[[nodiscard]] std::filesystem::path GetAssetSearchStartDir() noexcept {
+    try {
+        std::error_code Ec;
+        const auto MetaPath = std::filesystem::temp_directory_path(Ec) / "smokefish_origin.txt";
+        if (!Ec && std::filesystem::exists(MetaPath, Ec)) {
+            std::FILE* F = nullptr;
+            if (::fopen_s(&F, MetaPath.string().c_str(), "rb") == 0 && F != nullptr) {
+                char Buf[512]{};
+                const std::size_t N = std::fread(Buf, 1, sizeof(Buf) - 1, F);
+                std::fclose(F);
+                if (N > 0) {
+                    std::filesystem::path OriginDir(std::string(Buf, N));
+                    if (std::filesystem::exists(OriginDir, Ec)) {
+                        return OriginDir;
+                    }
+                }
+            }
+        }
+        HMODULE SelfMod = nullptr;
+        if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                 reinterpret_cast<LPCWSTR>(&ResolveInterface), &SelfMod) != 0 &&
+            SelfMod != nullptr) {
+            wchar_t DllPathBuf[MAX_PATH]{};
+            if (::GetModuleFileNameW(SelfMod, DllPathBuf, MAX_PATH) != 0) {
+                return std::filesystem::path(DllPathBuf).parent_path();
+            }
+        }
+    } catch (...) {
+    }
+    return {};
 }
 } // namespace Smokes::Game

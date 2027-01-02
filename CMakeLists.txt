@@ -70,8 +70,9 @@ target_link_libraries(SmokesCore PUBLIC Eigen3::Eigen minhook SmokesWarnings)
 
 add_library(SmokeFish SHARED
     src/Smokes.cpp
+    src/Game/Dx11LogoOverlay.cpp
 )
-target_link_libraries(SmokeFish PRIVATE SmokesCore)
+target_link_libraries(SmokeFish PRIVATE SmokesCore d3d11 dxgi d3dcompiler)
 
 add_executable(SmokeFishInjector
     tools/Injector/Main.cpp
@@ -87,6 +88,20 @@ add_executable(SmokeFishCalibrateSim
     tools/CalibrateSim/Main.cpp
 )
 target_link_libraries(SmokeFishCalibrateSim PRIVATE SmokesCore)
+
+add_library(SmokeFishAuditLib STATIC
+    tools/Audit/LandmarkProbe.cpp
+    tools/Audit/AuditChecks.cpp
+    tools/Audit/ReplayRunner.cpp
+    tools/Audit/ReportWriters.cpp
+)
+target_include_directories(SmokeFishAuditLib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/Audit)
+target_link_libraries(SmokeFishAuditLib PUBLIC SmokesCore)
+
+add_executable(SmokeFishAudit
+    tools/Audit/Main.cpp
+)
+target_link_libraries(SmokeFishAudit PRIVATE SmokeFishAuditLib)
 
 if(SMOKES_BUILD_TESTS)
     enable_testing()
@@ -108,8 +123,10 @@ if(SMOKES_BUILD_TESTS)
         tests/ChatRouterTests.cpp
         tests/CoreAndScannerTests.cpp
         tests/TrialControllerTests.cpp
+        tests/SolverBenchmarkTests.cpp
+        tests/AuditFrameworkTests.cpp
     )
-    target_link_libraries(SmokeFishTests PRIVATE SmokesCore Catch2::Catch2WithMain)
+    target_link_libraries(SmokeFishTests PRIVATE SmokesCore SmokeFishAuditLib Catch2::Catch2WithMain)
     include(CTest)
     include(Catch)
     catch_discover_tests(SmokeFishTests)

@@ -59,12 +59,33 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             Result.Kind = CommandKind::Demo;
             return Result;
         }
+        if (Cmd == "!next") {
+            Result.Kind = CommandKind::Next;
+            return Result;
+        }
         if (Cmd == "!status") {
             Result.Kind = CommandKind::Status;
             return Result;
         }
         if (Cmd == "!help") {
             Result.Kind = CommandKind::Help;
+            return Result;
+        }
+        if (Cmd == "!fuzz") {
+            std::size_t CountIdx = 1;
+            if (Tokens.size() >= 2 && (Tokens[1] == "jump" || Tokens[1] == "j")) {
+                Result.FuzzJumpOnly = true;
+                CountIdx = 2;
+            }
+            if (Tokens.size() > CountIdx) {
+                int Count = 0;
+                if (!ParseInt(Tokens[CountIdx], Count) || Count < 1 || Count > 150) {
+                    Result.Error = "Usage: !fuzz [jump] [1..150]";
+                    return Result;
+                }
+                Result.FuzzCount = Count;
+            }
+            Result.Kind = CommandKind::Fuzz;
             return Result;
         }
         if (Cmd == "!pick") {
@@ -142,12 +163,21 @@ std::string FormatLineupSummary(const TrialResult& Best,
         StabStr = StabBuf;
     }
 
+    std::string TimeStr;
+    if (Best.FlightSeconds > 0.0f) {
+        char TimeBuf[32];
+        std::snprintf(TimeBuf, sizeof(TimeBuf), " | Bloom: %.2fs",
+                      static_cast<double>(Best.FlightSeconds));
+        TimeStr = TimeBuf;
+    }
+
     std::snprintf(
         Buf, sizeof(Buf),
-        "[SmokeFish] Best dist: %.1fu | Mode: %s (run=%dt) | setpos_exact %.2f %.2f %.2f; "
+        "[SmokeFish] Best dist: %.1fu | Mode: %s (run=%dt)%s | setpos_exact %.2f %.2f %.2f; "
         "setang %.3f %.3f 0%s",
-        Best.Loss, ModeStr.c_str(), Best.Spec.RunTicks, Best.Spec.Origin.X, Best.Spec.Origin.Y,
-        Best.Spec.Origin.Z, Best.Spec.ViewAngle.Pitch, Best.Spec.ViewAngle.Yaw, StabStr.c_str());
+        Best.Loss, ModeStr.c_str(), Best.Spec.RunTicks, TimeStr.c_str(), Best.Spec.Origin.X,
+        Best.Spec.Origin.Y, Best.Spec.Origin.Z, Best.Spec.ViewAngle.Pitch, Best.Spec.ViewAngle.Yaw,
+        StabStr.c_str());
     return std::string(Buf);
 }
 

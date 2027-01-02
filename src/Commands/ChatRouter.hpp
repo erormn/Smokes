@@ -18,14 +18,18 @@ enum class CommandKind {
     Search,
     Stop,
     Demo,
+    Next,
     Status,
-    Help
+    Help,
+    Fuzz
 };
 
 struct ParsedCommand {
     CommandKind Kind = CommandKind::None;
     double Tolerance = 25.0;
     int Depth = 2;
+    int FuzzCount = 20;
+    bool FuzzJumpOnly = false;
     std::string Error;
 };
 

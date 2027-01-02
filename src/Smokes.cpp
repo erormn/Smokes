@@ -3,6 +3,7 @@
 #include "Core/SafetyGate.hpp"
 #include "Core/ScopedHook.hpp"
 #include "Game/CreateMoveHook.hpp"
+#include "Game/Dx11LogoOverlay.hpp"
 #include "Game/Interfaces.hpp"
 #include "Game/SmokeEventListener.hpp"
 #include "Game/TrialController.hpp"
@@ -104,13 +105,24 @@ void __fastcall ExecuteClientCmdDetour(void* Engine, unsigned int Slot, const ch
 DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     auto* Module = static_cast<HMODULE>(ModuleParam);
 
+    HANDLE InstanceMutex = ::CreateMutexW(nullptr, TRUE, L"Local\\SmokeFish_ActiveInstance");
+    if (InstanceMutex == nullptr || ::GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (InstanceMutex != nullptr) {
+            ::CloseHandle(InstanceMutex);
+        }
+        ::OutputDebugStringA("[SmokeFish] Already loaded; press END to unload first.\n");
+        ::FreeLibraryAndExitThread(Module, 0);
+    }
+
     if (!Core::IsSafeEnvironment()) {
+        ::CloseHandle(InstanceMutex);
         ::OutputDebugStringA(
             "[SmokeFish] Refusing to load: -insecure launch parameter not found.\n");
         ::FreeLibraryAndExitThread(Module, 0);
     }
 
     if (MH_Initialize() != MH_OK) {
+        ::CloseHandle(InstanceMutex);
         ::FreeLibraryAndExitThread(Module, 1);
     }
 
@@ -120,6 +132,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         Game::TrialController Controller(Bridge);
         Game::SmokeEventListener EventListener(&Controller, &Bridge);
         Game::CreateMoveHook MoveHook;
+        Game::Dx11LogoOverlay LogoOverlay;
 
         g_ChatListener.store(&EventListener, std::memory_order_release);
         g_Controller.store(&Controller, std::memory_order_release);
@@ -135,6 +148,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         }
         const bool EventsOk = EventListener.Register(Bridge.GetGameEventManager());
         const bool MoveOk = MoveHook.Install(&Controller);
+        (void)LogoOverlay.Install(5.0f);
 
         const bool TracerOk = (Bridge.GetWorldTracer() != nullptr);
         const bool MapBvhOk = (Bridge.GetOfflineTracer() != nullptr);
@@ -162,10 +176,22 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
                       EventsOk ? "OK" : "FAIL", ChatOk ? "OK" : "FAIL", TracerOk ? "OK" : "FAIL",
                       MapBvhOk ? "OK" : "NONE", Bridge.HasHudChat() ? "OK" : "FAIL");
         Bridge.PrintConsoleColored(80, 220, 100, LoadedBuf);
+        char ChatHeaderBuf[256];
+        std::snprintf(ChatHeaderBuf, sizeof(ChatHeaderBuf),
+                      "<font color='#FFFFFF'>[SmokeFish] </font>"
+                      "<font color='#5E98D9'>SmokeFish</font>"
+                      "<font color='#FFFFFF'> - </font>"
+                      "<font color='#E4AE39'>%s</font>",
+                      VerStr.c_str());
+        if (!Bridge.PrintHudChatHtml(ChatHeaderBuf)) {
+            std::snprintf(ChatHeaderBuf, sizeof(ChatHeaderBuf),
+                          " \x01[SmokeFish] \x0BSmokeFish\x01 - \x09%s\x01", VerStr.c_str());
+            Bridge.PrintHudChatOnly(ChatHeaderBuf);
+        }
+
         char ChatLoadedBuf[160];
         std::snprintf(ChatLoadedBuf, sizeof(ChatLoadedBuf),
-                      " \x01[SmokeFish] Loaded in \x04%lldms!\x01 (Ver=%s | !help | END to unload)",
-                      static_cast<long long>(LoadMs), VerStr.c_str());
+                      " \x01[SmokeFish] Loaded in \x04%lld\x01ms!", static_cast<long long>(LoadMs));
         Bridge.PrintHudChatOnly(ChatLoadedBuf);
 
         if (const std::string MapName = Bridge.GetLoadedMapName(); !MapName.empty()) {
@@ -219,6 +245,7 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
         g_Controller.store(nullptr, std::memory_order_release);
         g_RawInputHook.Reset();
         g_ExecCmdHook.Reset();
+        LogoOverlay.Uninstall();
         EventListener.Unregister();
         MoveHook.Uninstall();
         Controller.Stop();
@@ -227,6 +254,8 @@ DWORD WINAPI RunSmokesThread(LPVOID ModuleParam) noexcept {
     }
 
     MH_Uninitialize();
+    ::ReleaseMutex(InstanceMutex);
+    ::CloseHandle(InstanceMutex);
     ::FreeLibraryAndExitThread(Module, 0);
 }
 

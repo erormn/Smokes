@@ -3,12 +3,41 @@
 #include "Game/TrialController.hpp"
 #include "Map/MapGeometry.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 
 namespace Smokes::Game {
+
+// Source 2 Ray_t (0x30 bytes, verified at client.dll Ray_t::InitHull 0x18036DA70):
+//   Type == 0 (RAY_TYPE_LINE):   StartOffset(0x00)={0,0,0}, Radius(0x0C)=0
+//   Type == 1 (RAY_TYPE_SPHERE): Center(0x00), Radius(0x0C)
+//   Type == 2 (RAY_TYPE_HULL):   Mins(0x00), Maxs(0x0C), Type(0x28)=2
+struct alignas(16) Source2Ray {
+    Vec3 Mins{};
+    Vec3 Maxs{};
+    std::uint8_t Pad0[0x10]{};
+    std::uint8_t Type = 0;
+    std::uint8_t Pad1[7]{};
+};
+
+static_assert(offsetof(Source2Ray, Mins) == 0x00);
+static_assert(offsetof(Source2Ray, Maxs) == 0x0C);
+static_assert(offsetof(Source2Ray, Type) == 0x28);
+static_assert(sizeof(Source2Ray) == 0x30);
+
+[[nodiscard]] constexpr Source2Ray BuildSource2Ray(float HalfExtent) noexcept {
+    Source2Ray Ray{};
+    if (HalfExtent > 0.0f) {
+        Ray.Mins = Vec3{-HalfExtent, -HalfExtent, -HalfExtent};
+        Ray.Maxs = Vec3{HalfExtent, HalfExtent, HalfExtent};
+        Ray.Type = 2; // RAY_TYPE_HULL
+    }
+    return Ray;
+}
 
 class Cs2GameBridge final : public IGameBridge, public Optimizer::IWorldTracer {
 public:
@@ -22,6 +51,7 @@ public:
     void PrintChat(std::string_view Msg) noexcept override;
     void PrintConsoleOnly(std::string_view Msg) noexcept override;
     void PrintHudChatOnly(std::string_view Msg) noexcept override;
+    bool PrintHudChatHtml(std::string_view HtmlMsg) noexcept;
     void PrintConsoleColored(std::uint8_t R, std::uint8_t G, std::uint8_t B,
                              std::string_view Msg) noexcept;
     [[nodiscard]] Vec3 GetPlayerPos() const noexcept override;
@@ -71,6 +101,7 @@ private:
     void* m_Tier0WarningFn = nullptr;
     void* m_FindHudElementFn = nullptr;
     void* m_HudChatPrintfFn = nullptr;
+    void* m_HudChatAppendFn = nullptr;
     void* m_DebugDrawCircleFn = nullptr;
     void* m_DebugDrawLineFn = nullptr;
     mutable std::mutex m_MapMutex;

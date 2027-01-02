@@ -1,0 +1,9 @@
+{
+  "scenarios": [
+    {"name":"Ancient Mid -> Donut","loss":2.6517,"hit_prob":0.9219,"flight":3.9219,"move":"Stand","landmark":1},
+    {"name":"Ancient Mid -> Elbow","loss":0.1153,"hit_prob":1.0000,"flight":2.3125,"move":"Stand","landmark":1},
+    {"name":"Ancient Mid -> Cave","loss":0.1592,"hit_prob":1.0000,"flight":2.5938,"move":"Stand","landmark":1},
+    {"name":"Ancient Mid -> Red Room","loss":0.2805,"hit_prob":1.0000,"flight":2.5625,"move":"Stand","landmark":1},
+    {"name":"Ancient Mid -> House","loss":0.3055,"hit_prob":1.0000,"flight":2.0000,"move":"Stand","landmark":1}
+  ]
+}

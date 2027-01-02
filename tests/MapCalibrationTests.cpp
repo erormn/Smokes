@@ -126,4 +126,43 @@ TEST_CASE("Dust2 S2MG offline geometry & smoke calibration", "[map][calibration]
               << "ms | BestDist=" << BestOpt->Loss << "u | Pitch=" << BestOpt->Spec.ViewAngle.Pitch
               << " Yaw=" << BestOpt->Spec.ViewAngle.Yaw << " Land=(" << Land.X << ", " << Land.Y
               << ", " << Land.Z << ")\n";
+
+    // Real CS2 standing-throw regression assertions (recorded via !go [Debug] telemetry).
+    struct StandCase {
+        const char* Name;
+        Vec3 Origin;
+        Smokes::Angle Aim;
+        Smokes::ButtonMode Btn;
+        Vec3 RealLand;
+        double MaxErr;
+    };
+    const StandCase StandCases[] = {
+        {"Long A -> A-Ramp (LMB+Stand, -54.54)",
+         {953.48f, 1035.20f, 0.21f},
+         {-54.540f, 83.407f},
+         Smokes::ButtonMode::Lmb,
+         {1146.50f, 2150.62f, 3.57f},
+         20.0},
+        {"T-Spawn -> B-Tun (LMB+Stand, -54.20)",
+         {-978.72f, -849.71f, 116.60f},
+         {-54.200f, 152.724f},
+         Smokes::ButtonMode::Lmb,
+         {-2176.38f, -277.41f, 128.04f},
+         45.0},
+        {"Short LMB+RMB+Stand (+3.68)",
+         {467.69f, 1479.17f, 0.62f},
+         {3.680f, -173.931f},
+         Smokes::ButtonMode::LmbRmb,
+         {-22.29f, 1427.53f, 1.08f},
+         25.0},
+    };
+    for (const auto& C : StandCases) {
+        Smokes::ThrowSpec Spec{C.Origin, C.Aim, {C.Btn, Smokes::MoveMode::Stand}, 0};
+        const auto Sim = SimulateSmoke(Spec, Geo);
+        INFO(C.Name);
+        REQUIRE(Sim.has_value());
+        const double Err = Smokes::ComputeLoss(*Sim, C.RealLand);
+        INFO("SimErr=" << Err << "u");
+        REQUIRE(Err <= C.MaxErr);
+    }
 }

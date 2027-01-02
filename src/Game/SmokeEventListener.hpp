@@ -14,12 +14,58 @@ namespace Smokes::Game {
 struct IGameEvent {
     virtual ~IGameEvent() = default;
     virtual const char* GetName() const = 0;
-    virtual bool GetBool(const char* KeyName, bool DefaultVal = false) const = 0;
-    virtual int GetInt(const char* KeyName, int DefaultVal = 0) const = 0;
-    virtual std::uint64_t GetUint64(const char* KeyName, std::uint64_t DefaultVal = 0) const = 0;
-    virtual float GetFloat(const char* KeyName, float DefaultVal = 0.0f) const = 0;
-    virtual const char* GetString(const char* KeyName, const char* DefaultVal = "") const = 0;
+    virtual int GetID() const = 0;
+    virtual bool IsReliable() const = 0;
+    virtual bool IsLocal() const = 0;
+    virtual bool IsEmpty(const void* KeySymbol = nullptr) const = 0;
+    virtual bool GetBool(const std::uint32_t* KeySymbol, bool DefaultVal = false) const = 0;
+    virtual int GetInt(const std::uint32_t* KeySymbol, int DefaultVal = 0) const = 0;
+    virtual std::uint64_t GetUint64(const std::uint32_t* KeySymbol,
+                                    std::uint64_t DefaultVal = 0) const = 0;
+    virtual float GetFloat(const std::uint32_t* KeySymbol, float DefaultVal = 0.0f) const = 0;
+    virtual const char* GetString(const std::uint32_t* KeySymbol,
+                                  const char* DefaultVal = "") const = 0;
 };
+
+[[nodiscard]] inline std::uint32_t HashGameEventKey(std::string_view Key) noexcept {
+    // Source 2 CUtlStringToken / CGameEventKeySymbol: MurmurHash2 with seed 0x31415926.
+    constexpr std::uint32_t kM = 0x5bd1e995u;
+    constexpr int kR = 24;
+    std::uint32_t Len = static_cast<std::uint32_t>(Key.size());
+    std::uint32_t H = 0x31415926u ^ Len;
+    const auto* Data = reinterpret_cast<const unsigned char*>(Key.data());
+    while (Len >= 4) {
+        std::uint32_t K = static_cast<std::uint32_t>(Data[0]) |
+                          (static_cast<std::uint32_t>(Data[1]) << 8u) |
+                          (static_cast<std::uint32_t>(Data[2]) << 16u) |
+                          (static_cast<std::uint32_t>(Data[3]) << 24u);
+        K *= kM;
+        K ^= K >> kR;
+        K *= kM;
+        H *= kM;
+        H ^= K;
+        Data += 4;
+        Len -= 4;
+    }
+    switch (Len) {
+    case 3:
+        H ^= static_cast<std::uint32_t>(Data[2]) << 16u;
+        [[fallthrough]];
+    case 2:
+        H ^= static_cast<std::uint32_t>(Data[1]) << 8u;
+        [[fallthrough]];
+    case 1:
+        H ^= static_cast<std::uint32_t>(Data[0]);
+        H *= kM;
+        break;
+    default:
+        break;
+    }
+    H ^= H >> 13u;
+    H *= kM;
+    H ^= H >> 15u;
+    return H;
+}
 
 struct IGameEventListener2 {
     virtual ~IGameEventListener2() = default;
@@ -70,15 +116,19 @@ public:
             return;
         }
         if (std::strcmp(Name, "smokegrenade_detonate") == 0) {
-            const float X = Event->GetFloat("x", 0.0f);
-            const float Y = Event->GetFloat("y", 0.0f);
-            const float Z = Event->GetFloat("z", 0.0f);
+            static const std::uint32_t kSymX = HashGameEventKey("x");
+            static const std::uint32_t kSymY = HashGameEventKey("y");
+            static const std::uint32_t kSymZ = HashGameEventKey("z");
+            const float X = Event->GetFloat(&kSymX, 0.0f);
+            const float Y = Event->GetFloat(&kSymY, 0.0f);
+            const float Z = Event->GetFloat(&kSymZ, 0.0f);
             OnSmokeDetonateEvent(X, Y, Z);
             return;
         }
 
         if (std::strcmp(Name, "server_spawn") == 0) {
-            const char* MapName = Event->GetString("mapname", "");
+            static const std::uint32_t kSymMap = HashGameEventKey("mapname");
+            const char* MapName = Event->GetString(&kSymMap, "");
             if (MapName != nullptr && MapName[0] != '\0') {
                 if (m_Bridge->LoadOfflineMap(MapName)) {
                     char Buf[192];
@@ -94,7 +144,8 @@ public:
         }
 
         if (std::strcmp(Name, "player_chat") == 0) {
-            const char* Text = Event->GetString("text", "");
+            static const std::uint32_t kSymText = HashGameEventKey("text");
+            const char* Text = Event->GetString(&kSymText, "");
             if (Text != nullptr && Text[0] != '\0') {
                 HandleChatMessage(Text);
             }
@@ -166,7 +217,7 @@ public:
             Cfg.Budget =
                 (Parsed.Depth <= 10) ? (Parsed.Depth * 150) : (std::min)(Parsed.Depth, 2000);
             if (Parsed.Depth >= 3) {
-                Cfg.YawMarginDeg = 65.0f;
+                Cfg.YawMarginDeg = (Parsed.Depth >= 8) ? 95.0f : (Parsed.Depth >= 5) ? 80.0f : 65.0f;
                 Cfg.StaticOnly = false;
             }
 
@@ -189,6 +240,33 @@ public:
                 break;
             }
             m_Controller->StartDemo(Best->Spec);
+            if (Best->FlightSeconds > 0.0f) {
+                const std::string ModeStr = Commands::FormatThrowMode(Best->Spec.Mode);
+                char GoBuf[160];
+                std::snprintf(GoBuf, sizeof(GoBuf),
+                              " \x01[SmokeFish] Ready: \x04%s\x01 (\x04%.2fs\x01 bloom).",
+                              ModeStr.c_str(), static_cast<double>(Best->FlightSeconds));
+                m_Bridge->PrintHudChatOnly(GoBuf);
+            }
+            break;
+        }
+        case Commands::CommandKind::Next: {
+            std::size_t Idx = 0;
+            std::size_t Total = 0;
+            TrialResult Res{};
+            if (!m_Controller->NextLineup(Idx, Total, Res)) {
+                m_Bridge->PrintChat("[SmokeFish] No valid lineup yet.");
+                break;
+            }
+            m_Controller->StartDemo(Res.Spec);
+            const std::string ModeStr = Commands::FormatThrowMode(Res.Spec.Mode);
+            char NextBuf[192];
+            std::snprintf(NextBuf, sizeof(NextBuf),
+                          " \x01[SmokeFish] Lineup \x04#%zu/%zu\x01: \x04%s\x01 "
+                          "(\x04%.1fu\x01 off, \x04%.2fs\x01 bloom).",
+                          Idx, Total, ModeStr.c_str(), Res.Loss,
+                          static_cast<double>(Res.FlightSeconds));
+            m_Bridge->PrintHudChatOnly(NextBuf);
             break;
         }
         case Commands::CommandKind::Status: {
@@ -201,8 +279,18 @@ public:
         }
         case Commands::CommandKind::Help:
             m_Bridge->PrintChat("[SmokeFish] F2=!pick (red dest) | F3=!pick origin (blue throw) | "
-                                "!search [ndepth] | !go | !stop | END=unload");
+                                "!search [ndepth] | !go | !next | !fuzz [1..150] | !stop | END=unload");
             break;
+        case Commands::CommandKind::Fuzz: {
+            const Vec3 Origin =
+                m_OriginOverride.has_value() ? *m_OriginOverride : m_Bridge->GetPlayerPos();
+            if (Origin.X == 0.0f && Origin.Y == 0.0f && Origin.Z == 0.0f) {
+                m_Bridge->PrintChat("[SmokeFish] Refusing !fuzz: player origin read as (0,0,0).");
+                break;
+            }
+            m_Controller->StartFuzz(Origin, Parsed.FuzzCount, Parsed.FuzzJumpOnly);
+            break;
+        }
         case Commands::CommandKind::None:
             break;
         }
