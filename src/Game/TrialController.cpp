@@ -135,11 +135,23 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     };
 
     constexpr float kLineDur = 0.017f;
-    constexpr int kMaxSegments = 48;
-    const int Segments = (Radius > 80.0f) ? 48 : 32;
+    constexpr int kMaxSegments = 96;
+    const int Segments = DrawSmokeWall ? 96 : ((Radius > 80.0f) ? 48 : 32);
     constexpr float kTwoPi = 6.28318530717958647692f;
+    const int RingR = DrawSmokeWall ? 255 : R;
+    const int RingG = DrawSmokeWall ? 55 : G;
+    const int RingB = DrawSmokeWall ? 55 : B;
+
     Vec3 OuterPts[kMaxSegments]{};
-    for (const float RScale : {Radius - 1.2f, Radius}) {
+    const float BaseRadii[4] = {Radius - 2.4f, Radius - 1.2f, Radius, Radius + 1.2f};
+    const int NumBaseRings = DrawSmokeWall ? 4 : 2;
+    const int StartIdx = DrawSmokeWall ? 0 : 1;
+    for (int Ri = StartIdx; Ri < StartIdx + NumBaseRings; ++Ri) {
+        const float RScale = BaseRadii[Ri];
+        const bool IsOuter = (Ri == 2);
+        const int CurR = (DrawSmokeWall && Ri == 1) ? 255 : RingR;
+        const int CurG = (DrawSmokeWall && Ri == 1) ? 140 : RingG;
+        const int CurB = (DrawSmokeWall && Ri == 1) ? 120 : RingB;
         Vec3 RingPts[kMaxSegments]{};
         for (int I = 0; I < Segments; ++I) {
             const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
@@ -150,31 +162,28 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
             RingPts[I] = ProjectOntoSurface(Raw, RScale);
         }
         for (int I = 0; I < Segments; ++I) {
-            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % Segments], R, G, B, kLineDur, false);
+            Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % Segments], CurR, CurG, CurB, kLineDur,
+                            false);
         }
-        if (RScale == Radius) {
+        if (IsOuter) {
             for (int I = 0; I < Segments; ++I) {
                 OuterPts[I] = RingPts[I];
             }
         }
     }
 
-    // Smooth vertical gradient smoke-wall lines showing what the smoke volume hides.
-    // Only extrude on floor-like surfaces (N.Z > 0.7f) and keep a level top plane at Center.Z + WallHeight.
+    // Valorant-style glowing holographic vertical-rib smoke wall (depth-tested).
     if (DrawSmokeWall && N.Z > 0.7f) {
         const float WallHeight = std::clamp(Radius, 48.0f, 144.0f);
         const float LevelTopZ = BasePos.Z + WallHeight;
-        constexpr int kGradSteps = 8;
-        constexpr int kStepStride = 2;
-        Vec3 MidRing[kMaxSegments / kStepStride]{};
-        Vec3 TopRing[kMaxSegments / kStepStride]{};
-        int PillarCount = 0;
+        constexpr int kGradSteps = 6;
 
-        Vec3 LastPillar{};
-        bool HasLastPillar = false;
-        for (int I = 0; I < Segments; I += kStepStride) {
+        for (int I = 0; I < Segments; ++I) {
             const Vec3 Base = OuterPts[I];
-            float PillarH = (std::max)(0.0f, LevelTopZ - Base.Z);
+            const float Theta = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
+            // Soft wispy top rim wave (+-6% height).
+            const float Wisp = 1.0f + 0.06f * std::sin(Theta * 3.0f) * std::cos(Theta * 5.0f);
+            float PillarH = (std::max)(0.0f, (LevelTopZ - Base.Z) * Wisp);
             if (Tracer != nullptr && PillarH > 1.0f) {
                 const Vec3 CeilEnd{Base.X, Base.Y, Base.Z + PillarH};
                 const auto CeilHit = Tracer->TraceHull(Base, CeilEnd, 0.0f);
@@ -182,37 +191,36 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
                     PillarH = (std::max)(0.0f, PillarH * CeilHit.Fraction - 1.0f);
                 }
             }
-            const float Dx = Base.X - LastPillar.X;
-            const float Dy = Base.Y - LastPillar.Y;
-            const bool TooClose = HasLastPillar && (Dx * Dx + Dy * Dy < 64.0f);
-            if (PillarH > 1.0f && !TooClose) {
-                for (int S = 0; S < kGradSteps; ++S) {
-                    const float T0 = static_cast<float>(S) / static_cast<float>(kGradSteps);
-                    const float T1 = static_cast<float>(S + 1) / static_cast<float>(kGradSteps);
-                    const float TMid = 0.5f * (T0 + T1);
-                    // Smooth quadratic ease-out fade from bright base to soft top.
-                    const float OneMinus = 1.0f - TMid;
-                    const float Fade = 0.14f + 0.86f * (OneMinus * OneMinus);
-                    const int SR = static_cast<int>(static_cast<float>(R) * Fade);
-                    const int SG = static_cast<int>(static_cast<float>(G) * Fade);
-                    const int SB = static_cast<int>(static_cast<float>(B) * Fade);
-                    const Vec3 P0{Base.X, Base.Y, Base.Z + PillarH * T0};
-                    const Vec3 P1{Base.X, Base.Y, Base.Z + PillarH * T1};
-                    Bridge.DrawLine(P0, P1, SR, SG, SB, kLineDur, false);
-                }
-                LastPillar = Base;
-                HasLastPillar = true;
+            if (PillarH <= 1.0f) {
+                continue;
             }
-            MidRing[PillarCount] = Vec3{Base.X, Base.Y, Base.Z + PillarH * 0.5f};
-            TopRing[PillarCount] = Vec3{Base.X, Base.Y, Base.Z + PillarH};
-            ++PillarCount;
-        }
-
-        // Subtle mid & top perimeter rings to outline the upper smoke silhouette.
-        for (int I = 0; I < PillarCount; ++I) {
-            const int Next = (I + 1) % PillarCount;
-            Bridge.DrawLine(MidRing[I], MidRing[Next], R / 2, G / 2, B / 2, kLineDur, false);
-            Bridge.DrawLine(TopRing[I], TopRing[Next], R / 4, G / 4, B / 4, kLineDur, false);
+            for (int S = 0; S < kGradSteps; ++S) {
+                const float T0 = static_cast<float>(S) / static_cast<float>(kGradSteps);
+                const float T1 = static_cast<float>(S + 1) / static_cast<float>(kGradSteps);
+                const float TMid = 0.5f * (T0 + T1);
+                // Bright red-coral core near base, vivid crimson mid, deep dark-red top fade.
+                int SR = 0;
+                int SG = 0;
+                int SB = 0;
+                if (TMid < 0.25f) {
+                    SR = 255;
+                    SG = 110;
+                    SB = 95;
+                } else if (TMid < 0.70f) {
+                    const float K = (TMid - 0.25f) / 0.45f;
+                    SR = static_cast<int>(255.0f - 45.0f * K);
+                    SG = static_cast<int>(90.0f - 55.0f * K);
+                    SB = static_cast<int>(80.0f - 50.0f * K);
+                } else {
+                    const float K = (TMid - 0.70f) / 0.30f;
+                    SR = static_cast<int>(210.0f - 110.0f * K);
+                    SG = static_cast<int>(35.0f - 25.0f * K);
+                    SB = static_cast<int>(30.0f - 20.0f * K);
+                }
+                const Vec3 P0{Base.X, Base.Y, Base.Z + PillarH * T0};
+                const Vec3 P1{Base.X, Base.Y, Base.Z + PillarH * T1};
+                Bridge.DrawLine(P0, P1, SR, SG, SB, kLineDur, false);
+            }
         }
     }
 
