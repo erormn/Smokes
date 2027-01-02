@@ -16,14 +16,12 @@
 namespace Smokes::Game {
 
 namespace {
-constexpr float kFastTimescale = 10.0f;
+constexpr float kFastTimescale = 4.0f;
 constexpr float kNormalTimescale = 1.0f;
 constexpr float kMaxFlightSeconds = 10.0f;
-constexpr int kResetSettleTicks = 36;
+constexpr int kResetSettleTicks = 64;
 constexpr int kPinPullTicks = 24;
 constexpr int kThrowReleaseTicks = 2;
-constexpr int kMaxJumpWaitTicks = 12;
-constexpr float kJumpLiftThreshold = 0.5f;
 constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
 
 void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
@@ -642,6 +640,13 @@ void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedO
                 }
             } else {
                 m_Bridge.PrintConsoleOnly("[Fuzz] #" + std::to_string(m_FuzzIdx + 1) + " TIMEOUT");
+                if (std::ofstream Out("d:/Projects/Smokes/fuzz_results.csv", std::ios::app); Out) {
+                    Out << (m_FuzzIdx + 1) << "," << ModeStr << "," << Case.Spec.Origin.X << ","
+                        << Case.Spec.Origin.Y << "," << Case.Spec.Origin.Z << ","
+                        << Case.Spec.ViewAngle.Pitch << "," << Case.Spec.ViewAngle.Yaw << ","
+                        << Case.SimLand.X << "," << Case.SimLand.Y << "," << Case.SimLand.Z
+                        << ",0,0,0,-1\n";
+                }
             }
             ++m_FuzzIdx;
         }
@@ -1096,15 +1101,18 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
     case TrialState::Reset: {
         if (m_StateTicks == 0) {
             m_Bridge.SetTimescale(kNormalTimescale);
+            m_Bridge.SetMouseButtons(false, false);
             m_Bridge.ExecuteCommand("-jump");
             m_Bridge.ExecuteCommand("ent_remove_all smokegrenade_projectile");
             char Cmd[192];
             std::snprintf(Cmd, sizeof(Cmd),
-                          "noclip 0; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+                          "noclip 0; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0",
                           Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 14.0f, Spec.ViewAngle.Pitch,
                           Spec.ViewAngle.Yaw);
             m_Bridge.ExecuteCommand(Cmd);
             m_Bridge.ZeroVelocity();
+        } else if (m_StateTicks == 8 || m_StateTicks == 24) {
+            m_Bridge.ExecuteCommand("slot8");
         }
         ++m_StateTicks;
         if (m_StateTicks >= kResetSettleTicks) {
@@ -1156,45 +1164,23 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         const bool NeedsForward =
             (Spec.Mode.Move == MoveMode::WJump || Spec.Mode.Move == MoveMode::Run ||
              Spec.Mode.Move == MoveMode::RunJump);
-        const bool UseLmb =
-            (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
-        const bool UseRmb =
-            (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
 
         if (NeedsJump) {
             if (m_StateTicks == 0) {
-                m_JumpStartZ = m_Bridge.GetPlayerPos().Z;
-                m_JumpReleaseTick = -1;
                 OutButtons.Jump = true;
                 OutButtons.Forward = NeedsForward;
-                OutButtons.Attack = UseLmb;
-                OutButtons.Attack2 = UseRmb;
                 if (NeedsForward) {
                     m_Bridge.ExecuteCommand("+forward");
                 }
                 m_Bridge.ExecuteCommand("+jump");
-            } else if (m_JumpReleaseTick < 0) {
-                OutButtons.Forward = NeedsForward;
-                const float CurrentZ = m_Bridge.GetPlayerPos().Z;
-                if (CurrentZ > m_JumpStartZ + kJumpLiftThreshold ||
-                    m_StateTicks >= kMaxJumpWaitTicks) {
-                    m_Bridge.SetMouseButtons(false, false);
-                    m_Bridge.ExecuteCommand("-jump");
-                    if (NeedsForward) {
-                        m_Bridge.ExecuteCommand("-forward");
-                    }
-                    m_JumpReleaseTick = m_StateTicks;
-                } else {
-                    OutButtons.Attack = UseLmb;
-                    OutButtons.Attack2 = UseRmb;
-                }
+                m_Bridge.SetMouseButtons(false, false);
+            } else if (m_StateTicks == 2) {
+                m_Bridge.ExecuteCommand(NeedsForward ? "-jump; -forward" : "-jump");
             }
             ++m_StateTicks;
-            if (m_JumpReleaseTick >= 0 &&
-                (m_StateTicks - m_JumpReleaseTick) >= kThrowReleaseTicks) {
+            if (m_StateTicks >= kThrowReleaseTicks + 2) {
                 m_State = TrialState::FastForward;
                 m_StateTicks = 0;
-                m_JumpReleaseTick = -1;
             }
         } else {
             OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
