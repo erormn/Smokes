@@ -315,11 +315,34 @@ void SearchSpotThreeStage(Vec3 Spot, Vec3 Target, const IWorldTracer& Tracer,
 }
 } // namespace
 
+[[nodiscard]] bool HasPlayerHullClearance(Vec3 FeetPos, const IWorldTracer& Tracer) noexcept {
+    constexpr float kClearRad = 20.0f; // CS2 player hull is +-16u; +4u safety margin
+    constexpr float kDiag = kClearRad * 0.70710678f;
+    static constexpr float kDirs[8][2] = {
+        {kClearRad, 0.0f},  {-kClearRad, 0.0f}, {0.0f, kClearRad},  {0.0f, -kClearRad},
+        {kDiag, kDiag},     {kDiag, -kDiag},    {-kDiag, kDiag},    {-kDiag, -kDiag},
+    };
+    for (const float ZOff : {18.0f, 54.0f}) {
+        const Vec3 C{FeetPos.X, FeetPos.Y, FeetPos.Z + ZOff};
+        for (const auto& D : kDirs) {
+            const Vec3 E{C.X + D[0], C.Y + D[1], C.Z};
+            if (Tracer.TraceHull(C, E, 0.0f).Fraction < 0.99f) {
+                return false;
+            }
+        }
+    }
+    const Vec3 HeadStart{FeetPos.X, FeetPos.Y, FeetPos.Z + 12.0f};
+    const Vec3 HeadEnd{FeetPos.X, FeetPos.Y, FeetPos.Z + 74.0f};
+    return Tracer.TraceHull(HeadStart, HeadEnd, 0.0f).Fraction >= 0.99f;
+}
+
 std::vector<Vec3> SampleWalkableOrigins(Vec3 Center, const IWorldTracer& Tracer, float Radius) {
     std::vector<Vec3> Spots;
     const std::size_t MaxSpots = (Radius > 140.0f) ? 17u : 9u;
     Spots.reserve(MaxSpots);
-    Spots.push_back(Center);
+    if (HasPlayerHullClearance(Center, Tracer) || Radius <= 1.0f) {
+        Spots.push_back(Center);
+    }
 
     if (Radius <= 1.0f) {
         return Spots;
@@ -344,7 +367,8 @@ std::vector<Vec3> SampleWalkableOrigins(Vec3 Center, const IWorldTracer& Tracer,
             const float Oy = std::sin(AngleRad) * R;
 
             const Vec3 CandChest{Center.X + Ox, Center.Y + Oy, Center.Z + 48.0f};
-            // 1. Horizontal path must not be blocked by a wall.
+            // 1. Horizontal path must not pass through a wall (0u ray so a wall-adjacent Center
+            // doesn't reject every ring spot; full +-18u player hull is checked at Cand below).
             if (const auto WallHit = Tracer.TraceHull(CenterChest, CandChest, 0.0f);
                 WallHit.Fraction < 0.99f) {
                 continue;
@@ -355,17 +379,18 @@ std::vector<Vec3> SampleWalkableOrigins(Vec3 Center, const IWorldTracer& Tracer,
             if (FloorHit.Fraction >= 1.0f || FloorHit.Normal.Z <= 0.7f) {
                 continue;
             }
-            // 3. Must have standing head clearance (72u).
-            const Vec3 HeadStart{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 8.0f};
-            const Vec3 HeadEnd{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 72.0f};
-            if (const auto HeadHit = Tracer.TraceHull(HeadStart, HeadEnd, 0.0f);
-                HeadHit.Fraction < 0.99f) {
+            // 3. Must have full 360-deg +-20u player hull & 74u head clearance.
+            const Vec3 CandFeet{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 1.0f};
+            if (!HasPlayerHullClearance(CandFeet, Tracer)) {
                 continue;
             }
-            Spots.push_back(Vec3{FloorHit.EndPos.X, FloorHit.EndPos.Y, FloorHit.EndPos.Z + 1.0f});
+            Spots.push_back(CandFeet);
         }
     }
 
+    if (Spots.empty()) {
+        Spots.push_back(Center);
+    }
     return Spots;
 }
 

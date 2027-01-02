@@ -82,6 +82,7 @@ public:
     void ToggleTargetPick(PickKind Kind, std::function<void(Vec3, float)> OnPicked) noexcept;
     void OnPickScroll(int WheelNotches) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
+    void StartFuzz(Vec3 Origin, int Count) noexcept;
     void Stop() noexcept;
 
     void OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept;
@@ -138,6 +139,18 @@ private:
     bool m_StabNudged = false;
     std::chrono::steady_clock::time_point m_SimStartTime{};
     std::optional<TrialResult> m_LastSimBest;
+    bool m_DemoTrackSmoke = false;
+    struct FuzzCase {
+        ThrowSpec Spec{};
+        Vec3 SimLand{};
+        float SimFlightSec = 0.0f;
+    };
+    bool m_IsFuzzing = false;
+    std::vector<FuzzCase> m_FuzzQueue;
+    std::size_t m_FuzzIdx = 0;
+    std::vector<double> m_FuzzErrors;
+    double m_FuzzMaxErr = 0.0;
+    std::string m_FuzzWorstLine;
     PickKind m_PickKind = PickKind::Target;
     std::atomic<int> m_ActivePickKind{0}; // 0=Target, 1=Origin
     std::atomic<float> m_PickTargetRadius{25.0f};

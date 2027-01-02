@@ -67,6 +67,18 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             Result.Kind = CommandKind::Help;
             return Result;
         }
+        if (Cmd == "!fuzz") {
+            if (Tokens.size() >= 2) {
+                int Count = 0;
+                if (!ParseInt(Tokens[1], Count) || Count < 1 || Count > 150) {
+                    Result.Error = "Usage: !fuzz [1..150]";
+                    return Result;
+                }
+                Result.FuzzCount = Count;
+            }
+            Result.Kind = CommandKind::Fuzz;
+            return Result;
+        }
         if (Cmd == "!pick") {
             if (Tokens.size() >= 2 && (Tokens[1] == "origin" || Tokens[1] == "from" ||
                                        Tokens[1] == "throw" || Tokens[1] == "pos")) {

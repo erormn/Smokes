@@ -1,5 +1,7 @@
 #include "Optimizer/GrenadeSim.hpp"
 
+#include "Optimizer/ParallelSearch.hpp"
+
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -144,4 +146,112 @@ TEST_CASE("RefineLineup shifts fragile edge hit away from obstacle for stability
     }
     REQUIRE(Refined.Loss <= 25.0);
     REQUIRE(Passed == 4);
+}
+
+TEST_CASE("SimulateSmoke mode ordering: LMB > LMB+RMB > RMB and Jump > Stand", "[Optimizer][Physics]") {
+    FlatFloorTracer Tracer;
+    auto RunMode = [&](ButtonMode Btn, MoveMode Move) {
+        ThrowSpec Spec{};
+        Spec.Origin = Vec3{0.0f, 0.0f, 0.0f};
+        Spec.ViewAngle = Angle{-25.0f, 0.0f};
+        Spec.Mode = ThrowMode{Btn, Move};
+        Spec.RunTicks = (Move == MoveMode::Run || Move == MoveMode::RunJump) ? 16 : 0;
+        const auto Land = SimulateSmoke(Spec, Tracer);
+        REQUIRE(Land.has_value());
+        return Land->X;
+    };
+
+    const float RmbStand = RunMode(ButtonMode::Rmb, MoveMode::Stand);
+    const float MidStand = RunMode(ButtonMode::LmbRmb, MoveMode::Stand);
+    const float LmbStand = RunMode(ButtonMode::Lmb, MoveMode::Stand);
+    const float LmbJump = RunMode(ButtonMode::Lmb, MoveMode::Jump);
+    const float LmbWJump = RunMode(ButtonMode::Lmb, MoveMode::WJump);
+
+    REQUIRE(RmbStand < MidStand);
+    REQUIRE(MidStand < LmbStand);
+    REQUIRE(LmbStand < LmbJump);
+    REQUIRE(LmbJump < LmbWJump);
+}
+
+TEST_CASE("SimulateSmoke rebounds cleanly off vertical wall without tunneling", "[Optimizer][Physics]") {
+    class WallAt300Tracer final : public IWorldTracer {
+    public:
+        [[nodiscard]] TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                         float HalfExtent) const noexcept override {
+            TraceHit Best{End, Vec3{0.0f, 0.0f, 1.0f}, 1.0f};
+            if (End.Z < HalfExtent) {
+                const float Dz = Start.Z - End.Z;
+                const float Frac =
+                    (Dz > 1e-5f) ? std::clamp((Start.Z - HalfExtent) / Dz, 0.0f, 1.0f) : 0.0f;
+                if (Frac < Best.Fraction) {
+                    Best = TraceHit{{Start.X + (End.X - Start.X) * Frac,
+                                     Start.Y + (End.Y - Start.Y) * Frac, HalfExtent},
+                                    Vec3{0.0f, 0.0f, 1.0f},
+                                    Frac};
+                }
+            }
+            const float WallX = 300.0f - HalfExtent;
+            if (Start.X < WallX && End.X >= WallX) {
+                const float Dx = End.X - Start.X;
+                const float Frac = (Dx > 1e-5f) ? std::clamp((WallX - Start.X) / Dx, 0.0f, 1.0f) : 0.0f;
+                if (Frac < Best.Fraction) {
+                    Best = TraceHit{{WallX, Start.Y + (End.Y - Start.Y) * Frac,
+                                     Start.Z + (End.Z - Start.Z) * Frac},
+                                    Vec3{-1.0f, 0.0f, 0.0f},
+                                    Frac};
+                }
+            }
+            return Best;
+        }
+    };
+
+    WallAt300Tracer Tracer;
+    ThrowSpec Spec{};
+    Spec.Origin = Vec3{0.0f, 0.0f, 0.0f};
+    Spec.ViewAngle = Angle{-15.0f, 0.0f};
+    Spec.Mode = ThrowMode{ButtonMode::Lmb, MoveMode::Stand};
+
+    const auto Land = SimulateSmoke(Spec, Tracer);
+    REQUIRE(Land.has_value());
+    REQUIRE(Land->X < 300.0f);
+    REQUIRE(Land->Z == Approx(2.0f).margin(0.5f));
+}
+
+TEST_CASE("SampleWalkableOrigins rejects spots within +-20u of a wall", "[Optimizer][Physics]") {
+    class WallAtZeroXTracer final : public IWorldTracer {
+    public:
+        [[nodiscard]] TraceHit TraceHull(Vec3 Start, Vec3 End,
+                                         float HalfExtent) const noexcept override {
+            TraceHit Best{End, Vec3{0.0f, 0.0f, 1.0f}, 1.0f};
+            if (End.Z < HalfExtent) {
+                const float Dz = Start.Z - End.Z;
+                const float Frac =
+                    (Dz > 1e-5f) ? std::clamp((Start.Z - HalfExtent) / Dz, 0.0f, 1.0f) : 0.0f;
+                if (Frac < Best.Fraction) {
+                    Best = TraceHit{{Start.X + (End.X - Start.X) * Frac,
+                                     Start.Y + (End.Y - Start.Y) * Frac, HalfExtent},
+                                    Vec3{0.0f, 0.0f, 1.0f},
+                                    Frac};
+                }
+            }
+            if (Start.X > 0.0f && End.X <= 0.0f) {
+                const float Dx = Start.X - End.X;
+                const float Frac = (Dx > 1e-5f) ? std::clamp(Start.X / Dx, 0.0f, 1.0f) : 0.0f;
+                if (Frac < Best.Fraction) {
+                    Best = TraceHit{{0.0f, Start.Y + (End.Y - Start.Y) * Frac,
+                                     Start.Z + (End.Z - Start.Z) * Frac},
+                                    Vec3{1.0f, 0.0f, 0.0f},
+                                    Frac};
+                }
+            }
+            return Best;
+        }
+    };
+
+    WallAtZeroXTracer Tracer;
+    const auto Spots = SampleWalkableOrigins(Vec3{5.0f, 0.0f, 0.0f}, Tracer, 120.0f);
+    REQUIRE_FALSE(Spots.empty());
+    for (const auto& S : Spots) {
+        REQUIRE(S.X >= 19.5f);
+    }
 }

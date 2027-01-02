@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <random>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -23,7 +25,9 @@ constexpr int kThrowReleaseTicks = 2;
 constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
 
 void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
-                        int G, int B) noexcept {
+                        int G, int B, bool DrawSmokeWall = false) noexcept {
+    const auto* Tracer = Bridge.GetWorldTracer();
+
     // Normalize surface normal (fallback to +Z).
     Vec3 N = Hit.Normal;
     const float NLen = std::sqrt(N.X * N.X + N.Y * N.Y + N.Z * N.Z);
@@ -32,6 +36,25 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
         N.Y /= NLen;
         N.Z /= NLen;
     } else {
+        N = Vec3{0.0f, 0.0f, 1.0f};
+    }
+
+    // Both smoke destinations and player throw zones sit upright on the floor; if aiming at
+    // a vertical wall/crate, snap the ring center off the wall and down onto the floor beneath it.
+    Vec3 BasePos = Hit.EndPos;
+    if (N.Z <= 0.7f) {
+        Vec3 OffWall{Hit.EndPos.X + N.X * 6.0f, Hit.EndPos.Y + N.Y * 6.0f, Hit.EndPos.Z + 4.0f};
+        if (Tracer != nullptr) {
+            const Vec3 FloorEnd{OffWall.X, OffWall.Y, OffWall.Z - 160.0f};
+            const auto FloorHit = Tracer->TraceHull(OffWall, FloorEnd, 0.0f);
+            if (FloorHit.Fraction < 1.0f) {
+                BasePos = FloorHit.EndPos;
+            } else {
+                BasePos = OffWall;
+            }
+        } else {
+            BasePos = OffWall;
+        }
         N = Vec3{0.0f, 0.0f, 1.0f};
     }
 
@@ -46,16 +69,14 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     }
     const Vec3 V{N.Y * U.Z - N.Z * U.Y, N.Z * U.X - N.X * U.Z, N.X * U.Y - N.Y * U.X};
 
-    const auto* Tracer = Bridge.GetWorldTracer();
     const bool IsFloor = (N.Z > 0.7f);
-    const Vec3 CenterAir{Hit.EndPos.X + N.X * 2.0f, Hit.EndPos.Y + N.Y * 2.0f,
-                         Hit.EndPos.Z + N.Z * 2.0f};
+    const Vec3 CenterAir{BasePos.X + N.X * 2.0f, BasePos.Y + N.Y * 2.0f, BasePos.Z + N.Z * 2.0f};
     auto ProjectOntoSurface = [&](Vec3 Raw, float Rad) noexcept -> Vec3 {
         if (Tracer != nullptr) {
             if (IsFloor) {
                 // Floor/ramp mode: trace at step-up height (+20u) to clear curbs & stairs,
                 // stop cleanly at real walls, then snap down onto the ground/sidewalk.
-                const Vec3 StepStart{Hit.EndPos.X, Hit.EndPos.Y, Hit.EndPos.Z + 20.0f};
+                const Vec3 StepStart{BasePos.X, BasePos.Y, BasePos.Z + 20.0f};
                 const Vec3 StepEnd{Raw.X, Raw.Y, Raw.Z + 20.0f};
                 const auto WallHit = Tracer->TraceHull(StepStart, StepEnd, 0.0f);
                 const Vec3 DropTop =
@@ -117,18 +138,81 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     constexpr int kMaxSegments = 48;
     const int Segments = (Radius > 80.0f) ? 48 : 32;
     constexpr float kTwoPi = 6.28318530717958647692f;
+    Vec3 OuterPts[kMaxSegments]{};
     for (const float RScale : {Radius - 1.2f, Radius}) {
         Vec3 RingPts[kMaxSegments]{};
         for (int I = 0; I < Segments; ++I) {
             const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
             const float Ca = std::cos(AngleRad) * RScale;
             const float Sa = std::sin(AngleRad) * RScale;
-            const Vec3 Raw{Hit.EndPos.X + U.X * Ca + V.X * Sa, Hit.EndPos.Y + U.Y * Ca + V.Y * Sa,
-                           Hit.EndPos.Z + U.Z * Ca + V.Z * Sa};
+            const Vec3 Raw{BasePos.X + U.X * Ca + V.X * Sa, BasePos.Y + U.Y * Ca + V.Y * Sa,
+                           BasePos.Z + U.Z * Ca + V.Z * Sa};
             RingPts[I] = ProjectOntoSurface(Raw, RScale);
         }
         for (int I = 0; I < Segments; ++I) {
             Bridge.DrawLine(RingPts[I], RingPts[(I + 1) % Segments], R, G, B, kLineDur, false);
+        }
+        if (RScale == Radius) {
+            for (int I = 0; I < Segments; ++I) {
+                OuterPts[I] = RingPts[I];
+            }
+        }
+    }
+
+    // Smooth vertical gradient smoke-wall lines showing what the smoke volume hides.
+    // Only extrude on floor-like surfaces (N.Z > 0.7f) and keep a level top plane at Center.Z + WallHeight.
+    if (DrawSmokeWall && N.Z > 0.7f) {
+        const float WallHeight = std::clamp(Radius, 48.0f, 144.0f);
+        const float LevelTopZ = BasePos.Z + WallHeight;
+        constexpr int kGradSteps = 8;
+        constexpr int kStepStride = 2;
+        Vec3 MidRing[kMaxSegments / kStepStride]{};
+        Vec3 TopRing[kMaxSegments / kStepStride]{};
+        int PillarCount = 0;
+
+        Vec3 LastPillar{};
+        bool HasLastPillar = false;
+        for (int I = 0; I < Segments; I += kStepStride) {
+            const Vec3 Base = OuterPts[I];
+            float PillarH = (std::max)(0.0f, LevelTopZ - Base.Z);
+            if (Tracer != nullptr && PillarH > 1.0f) {
+                const Vec3 CeilEnd{Base.X, Base.Y, Base.Z + PillarH};
+                const auto CeilHit = Tracer->TraceHull(Base, CeilEnd, 0.0f);
+                if (CeilHit.Fraction < 1.0f) {
+                    PillarH = (std::max)(0.0f, PillarH * CeilHit.Fraction - 1.0f);
+                }
+            }
+            const float Dx = Base.X - LastPillar.X;
+            const float Dy = Base.Y - LastPillar.Y;
+            const bool TooClose = HasLastPillar && (Dx * Dx + Dy * Dy < 64.0f);
+            if (PillarH > 1.0f && !TooClose) {
+                for (int S = 0; S < kGradSteps; ++S) {
+                    const float T0 = static_cast<float>(S) / static_cast<float>(kGradSteps);
+                    const float T1 = static_cast<float>(S + 1) / static_cast<float>(kGradSteps);
+                    const float TMid = 0.5f * (T0 + T1);
+                    // Smooth quadratic ease-out fade from bright base to soft top.
+                    const float OneMinus = 1.0f - TMid;
+                    const float Fade = 0.14f + 0.86f * (OneMinus * OneMinus);
+                    const int SR = static_cast<int>(static_cast<float>(R) * Fade);
+                    const int SG = static_cast<int>(static_cast<float>(G) * Fade);
+                    const int SB = static_cast<int>(static_cast<float>(B) * Fade);
+                    const Vec3 P0{Base.X, Base.Y, Base.Z + PillarH * T0};
+                    const Vec3 P1{Base.X, Base.Y, Base.Z + PillarH * T1};
+                    Bridge.DrawLine(P0, P1, SR, SG, SB, kLineDur, false);
+                }
+                LastPillar = Base;
+                HasLastPillar = true;
+            }
+            MidRing[PillarCount] = Vec3{Base.X, Base.Y, Base.Z + PillarH * 0.5f};
+            TopRing[PillarCount] = Vec3{Base.X, Base.Y, Base.Z + PillarH};
+            ++PillarCount;
+        }
+
+        // Subtle mid & top perimeter rings to outline the upper smoke silhouette.
+        for (int I = 0; I < PillarCount; ++I) {
+            const int Next = (I + 1) % PillarCount;
+            Bridge.DrawLine(MidRing[I], MidRing[Next], R / 2, G / 2, B / 2, kLineDur, false);
+            Bridge.DrawLine(TopRing[I], TopRing[Next], R / 4, G / 4, B / 4, kLineDur, false);
         }
     }
 
@@ -140,16 +224,15 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
             const float A = (kTwoPi * static_cast<float>(I)) / static_cast<float>(kDotSegs);
             const float Ca = std::cos(A) * DotR;
             const float Sa = std::sin(A) * DotR;
-            DotPts[I] = Vec3{Hit.EndPos.X + U.X * Ca + V.X * Sa + N.X * 1.5f,
-                             Hit.EndPos.Y + U.Y * Ca + V.Y * Sa + N.Y * 1.5f,
-                             Hit.EndPos.Z + U.Z * Ca + V.Z * Sa + N.Z * 1.5f};
+            DotPts[I] = Vec3{BasePos.X + U.X * Ca + V.X * Sa + N.X * 1.5f,
+                             BasePos.Y + U.Y * Ca + V.Y * Sa + N.Y * 1.5f,
+                             BasePos.Z + U.Z * Ca + V.Z * Sa + N.Z * 1.5f};
         }
         for (int I = 0; I < kDotSegs; ++I) {
             Bridge.DrawLine(DotPts[I], DotPts[(I + 1) % kDotSegs], R, G, B, kLineDur, false);
         }
     }
-    const Vec3 Center{Hit.EndPos.X + N.X * 1.5f, Hit.EndPos.Y + N.Y * 1.5f,
-                      Hit.EndPos.Z + N.Z * 1.5f};
+    const Vec3 Center{BasePos.X + N.X * 1.5f, BasePos.Y + N.Y * 1.5f, BasePos.Z + N.Z * 1.5f};
     const Vec3 Tip{Center.X + N.X * 10.0f, Center.Y + N.Y * 10.0f, Center.Z + N.Z * 10.0f};
     Bridge.DrawLine(Center, Tip, R, G, B, kLineDur, false);
 }
@@ -298,15 +381,102 @@ void TrialController::StartDemo(const ThrowSpec& Spec) noexcept {
     m_State = TrialState::Idle;
     m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
+    m_DemoTrackSmoke = true;
     m_CurrentSpec.reset();
     m_Bridge.SetMouseButtons(false, false);
     m_Bridge.SetTimescale(kNormalTimescale);
     char Cmd[224];
     std::snprintf(Cmd, sizeof(Cmd),
-                  "sv_cheats 1; noclip 0; setpos %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
-                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 2.0f, Spec.ViewAngle.Pitch,
+                  "sv_cheats 1; setpos_exact %.3f %.3f %.3f; setang %.4f %.4f 0; slot8",
+                  Spec.Origin.X, Spec.Origin.Y, Spec.Origin.Z + 8.0f, Spec.ViewAngle.Pitch,
                   Spec.ViewAngle.Yaw);
     m_Bridge.ExecuteCommand(Cmd);
+}
+
+void TrialController::StartFuzz(Vec3 Origin, int Count) noexcept {
+    JoinBgThread();
+    std::scoped_lock Lock(m_Mutex);
+    m_State = TrialState::Idle;
+    m_IsPicking.store(false, std::memory_order_release);
+    m_IsDemo = false;
+    m_DemoTrackSmoke = false;
+    m_IsFuzzing = false;
+    m_FuzzQueue.clear();
+    m_FuzzErrors.clear();
+    m_FuzzIdx = 0;
+    m_FuzzMaxErr = 0.0;
+    m_FuzzWorstLine.clear();
+    m_CurrentSpec.reset();
+
+    const auto OfflineTracer = m_Bridge.GetOfflineTracer();
+    const Optimizer::IWorldTracer* Tracer =
+        OfflineTracer ? OfflineTracer.get() : m_Bridge.GetWorldTracer();
+    if (Tracer == nullptr) {
+        m_Bridge.PrintChat("[SmokeFish] Cannot fuzz: no world tracer.");
+        return;
+    }
+
+    Count = std::clamp(Count, 1, 150);
+    const auto Spots = Optimizer::SampleWalkableOrigins(Origin, *Tracer, 280.0f);
+    if (Spots.empty()) {
+        m_Bridge.PrintChat("[SmokeFish] Cannot fuzz: no walkable spots.");
+        return;
+    }
+
+    std::mt19937 Rng(static_cast<std::uint32_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::uniform_int_distribution<std::size_t> SpotDist(0, Spots.size() - 1);
+    std::uniform_real_distribution<float> PitchDist(-62.0f, 4.0f);
+    std::uniform_real_distribution<float> YawDist(-180.0f, 180.0f);
+    static constexpr ThrowMode kModes[] = {
+        {ButtonMode::Lmb, MoveMode::Stand},
+        {ButtonMode::LmbRmb, MoveMode::Stand},
+        {ButtonMode::Rmb, MoveMode::Stand},
+        {ButtonMode::Lmb, MoveMode::Jump},
+    };
+    std::uniform_int_distribution<std::size_t> ModeDist(0, 3);
+
+    m_FuzzQueue.reserve(static_cast<std::size_t>(Count));
+    const int MaxAttempts = Count * 6;
+    for (int Attempt = 0; Attempt < MaxAttempts && static_cast<int>(m_FuzzQueue.size()) < Count;
+         ++Attempt) {
+        ThrowSpec Spec{};
+        Spec.Origin = Spots[SpotDist(Rng)];
+        Spec.ViewAngle = Angle{PitchDist(Rng), YawDist(Rng)};
+        Spec.Mode = kModes[ModeDist(Rng)];
+        Spec.RunTicks = 0;
+        float FlightSec = 0.0f;
+        if (const auto Land = Optimizer::SimulateSmoke(Spec, *Tracer, &FlightSec);
+            Land.has_value()) {
+            m_FuzzQueue.push_back(FuzzCase{Spec, *Land, FlightSec});
+        }
+    }
+
+    if (m_FuzzQueue.empty()) {
+        m_Bridge.PrintChat("[SmokeFish] Fuzz failed to generate valid throws.");
+        return;
+    }
+
+    // Write CSV header.
+    if (std::ofstream Out("d:/Projects/Smokes/fuzz_results.csv", std::ios::trunc); Out) {
+        Out << "idx,mode,ox,oy,oz,pitch,yaw,sim_x,sim_y,sim_z,real_x,real_y,real_z,err_u\n";
+    }
+
+    m_IsFuzzing = true;
+    m_Bridge.ExecuteCommand("sv_cheats 1");
+    m_Bridge.ExecuteCommand("sv_infinite_ammo 1");
+    m_Bridge.ExecuteCommand("mp_ignore_round_win_conditions 1");
+    m_Bridge.ExecuteCommand("give weapon_smokegrenade");
+    m_Bridge.ExecuteCommand("slot8");
+
+    char Msg[160];
+    std::snprintf(Msg, sizeof(Msg),
+                  " \x01[SmokeFish] Fuzzing \x04%zu\x01 throws at 10x timescale (\x09!stop\x01 to "
+                  "cancel)...",
+                  m_FuzzQueue.size());
+    m_Bridge.PrintHudChatOnly(Msg);
+    m_Bridge.PrintConsoleOnly("[SmokeFish] Fuzz started -> d:/Projects/Smokes/fuzz_results.csv");
+    BeginNextTrial();
 }
 
 void TrialController::Stop() noexcept {
@@ -315,6 +485,8 @@ void TrialController::Stop() noexcept {
     m_State = TrialState::Idle;
     m_IsPicking.store(false, std::memory_order_release);
     m_IsDemo = false;
+    m_IsFuzzing = false;
+    m_FuzzQueue.clear();
     m_CurrentSpec.reset();
     m_StateTicks = 0;
     m_FlightElapsed = 0.0f;
@@ -325,6 +497,36 @@ void TrialController::Stop() noexcept {
 }
 
 void TrialController::BeginNextTrial() noexcept {
+    if (m_IsFuzzing) {
+        if (m_FuzzIdx >= m_FuzzQueue.size()) {
+            m_IsFuzzing = false;
+            m_State = TrialState::Idle;
+            m_CurrentSpec.reset();
+            m_Bridge.SetTimescale(kNormalTimescale);
+            double Sum = 0.0;
+            for (const double E : m_FuzzErrors) {
+                Sum += E;
+            }
+            std::sort(m_FuzzErrors.begin(), m_FuzzErrors.end());
+            const double Avg = m_FuzzErrors.empty() ? 0.0 : Sum / static_cast<double>(m_FuzzErrors.size());
+            const double Med = m_FuzzErrors.empty() ? 0.0 : m_FuzzErrors[m_FuzzErrors.size() / 2];
+            char SumBuf[224];
+            std::snprintf(SumBuf, sizeof(SumBuf),
+                          "[SmokeFish] Fuzz done (%zu/%zu): Avg=%.1fu | Med=%.1fu | Max=%.1fu",
+                          m_FuzzErrors.size(), m_FuzzQueue.size(), Avg, Med, m_FuzzMaxErr);
+            m_Bridge.PrintChat(SumBuf);
+            if (!m_FuzzWorstLine.empty()) {
+                m_Bridge.PrintConsoleOnly("[SmokeFish] Worst: " + m_FuzzWorstLine);
+            }
+            return;
+        }
+        m_CurrentSpec = m_FuzzQueue[m_FuzzIdx].Spec;
+        m_State = TrialState::Reset;
+        m_StateTicks = 0;
+        m_FlightElapsed = 0.0f;
+        return;
+    }
+
     if (!m_Optimizer) {
         Stop();
         return;
@@ -351,6 +553,42 @@ void TrialController::BeginNextTrial() noexcept {
 
 void TrialController::FinishTrial(std::optional<Vec3> DetonationPos, bool TimedOut) noexcept {
     m_Bridge.SetTimescale(kNormalTimescale);
+    if (m_IsFuzzing) {
+        if (m_FuzzIdx < m_FuzzQueue.size()) {
+            const auto& Case = m_FuzzQueue[m_FuzzIdx];
+            const std::string ModeStr = Commands::FormatThrowMode(Case.Spec.Mode);
+            if (!TimedOut && DetonationPos.has_value()) {
+                const double Err = ComputeLoss(*DetonationPos, Case.SimLand);
+                m_FuzzErrors.push_back(Err);
+                char LineBuf[320];
+                std::snprintf(LineBuf, sizeof(LineBuf),
+                              "#%zu %s pitch=%.2f yaw=%.2f Sim=(%.1f,%.1f,%.1f) "
+                              "Real=(%.1f,%.1f,%.1f) Err=%.1fu",
+                              m_FuzzIdx + 1, ModeStr.c_str(), Case.Spec.ViewAngle.Pitch,
+                              Case.Spec.ViewAngle.Yaw, Case.SimLand.X, Case.SimLand.Y,
+                              Case.SimLand.Z, DetonationPos->X, DetonationPos->Y, DetonationPos->Z,
+                              Err);
+                m_Bridge.PrintConsoleOnly(std::string("[Fuzz] ") + LineBuf);
+                if (Err > m_FuzzMaxErr) {
+                    m_FuzzMaxErr = Err;
+                    m_FuzzWorstLine = LineBuf;
+                }
+                if (std::ofstream Out("d:/Projects/Smokes/fuzz_results.csv", std::ios::app); Out) {
+                    Out << (m_FuzzIdx + 1) << "," << ModeStr << "," << Case.Spec.Origin.X << ","
+                        << Case.Spec.Origin.Y << "," << Case.Spec.Origin.Z << ","
+                        << Case.Spec.ViewAngle.Pitch << "," << Case.Spec.ViewAngle.Yaw << ","
+                        << Case.SimLand.X << "," << Case.SimLand.Y << "," << Case.SimLand.Z << ","
+                        << DetonationPos->X << "," << DetonationPos->Y << "," << DetonationPos->Z
+                        << "," << Err << "\n";
+                }
+            } else {
+                m_Bridge.PrintConsoleOnly("[Fuzz] #" + std::to_string(m_FuzzIdx + 1) + " TIMEOUT");
+            }
+            ++m_FuzzIdx;
+        }
+        BeginNextTrial();
+        return;
+    }
     if (m_IsDemo) {
         m_State = TrialState::Idle;
         m_IsDemo = false;
@@ -384,7 +622,9 @@ void TrialController::StepSimSearch() noexcept {
             if (m_VerifyIdx >= m_BgCandidates.size()) {
                 if (m_SimRefined.TimedOut || !m_SimRefined.DetonationPos.has_value()) {
                     m_State = TrialState::Idle;
-                    m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
+                    m_LastSimBest.reset();
+                    m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02Impossible position.\x01");
+                    m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
                     return;
                 }
                 m_RefineStep = 2.0f;
@@ -395,6 +635,40 @@ void TrialController::StepSimSearch() noexcept {
             } else {
                 const ThrowSpec& CandSpec = m_BgCandidates[m_VerifyIdx].Spec;
                 ++m_VerifyIdx;
+                // Live CS2 player-hull clearance check (catches props/playerclip not in offline BVH).
+                {
+                    constexpr float kR = 20.0f;
+                    constexpr float kD = kR * 0.70710678f;
+                    static constexpr float kDirs[8][2] = {
+                        {kR, 0.0f}, {-kR, 0.0f}, {0.0f, kR},  {0.0f, -kR},
+                        {kD, kD},   {kD, -kD},   {-kD, kD},   {-kD, -kD},
+                    };
+                    bool LiveClear =
+                        Tracer
+                            ->TraceHull({CandSpec.Origin.X, CandSpec.Origin.Y,
+                                         CandSpec.Origin.Z + 12.0f},
+                                        {CandSpec.Origin.X, CandSpec.Origin.Y,
+                                         CandSpec.Origin.Z + 74.0f},
+                                        0.0f)
+                            .Fraction >= 0.99f;
+                    for (const float ZOff : {18.0f, 54.0f}) {
+                        if (!LiveClear) {
+                            break;
+                        }
+                        const Vec3 C{CandSpec.Origin.X, CandSpec.Origin.Y,
+                                     CandSpec.Origin.Z + ZOff};
+                        for (const auto& D : kDirs) {
+                            if (Tracer->TraceHull(C, {C.X + D[0], C.Y + D[1], C.Z}, 0.0f)
+                                    .Fraction < 0.99f) {
+                                LiveClear = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!LiveClear) {
+                        continue;
+                    }
+                }
                 float FlightSec = 0.0f;
                 if (const auto Landing = Optimizer::SimulateSmoke(CandSpec, *Tracer, &FlightSec);
                     Landing.has_value()) {
@@ -463,7 +737,9 @@ void TrialController::StepSimSearch() noexcept {
                 const auto Best = m_Optimizer->GetBestResult();
                 if (!Best.has_value() || Best->TimedOut) {
                     m_State = TrialState::Idle;
-                    m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
+                    m_LastSimBest.reset();
+                    m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02Impossible position.\x01");
+                    m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
                     return;
                 }
                 m_SimRefined = *Best;
@@ -575,6 +851,13 @@ void TrialController::StepSimSearch() noexcept {
 
 void TrialController::FinishSimSearch() noexcept {
     m_State = TrialState::Idle;
+    if (m_SimRefined.TimedOut || !m_SimRefined.DetonationPos.has_value() ||
+        m_SimRefined.Loss > m_SimConfig.Tolerance) {
+        m_LastSimBest.reset();
+        m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02Impossible position.\x01");
+        m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
+        return;
+    }
 
     m_LastSimBest = m_SimRefined;
     const auto Ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -626,9 +909,9 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             const auto Hit = m_Bridge.RaycastFromView(OutAngle);
             if (Hit.has_value()) {
                 if (m_PickKind == PickKind::Target) {
-                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 255, 48, 0);
+                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 255, 48, 0, true);
                 } else {
-                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 40, 150, 255);
+                    DrawConformingRing(m_Bridge, *Hit, CurRadius, 40, 150, 255, false);
                 }
             }
 
@@ -683,7 +966,9 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         m_BgCandidates = std::move(m_BgResult.TopCandidates);
         if (m_BgCandidates.empty()) {
             m_State = TrialState::Idle;
-            m_Bridge.PrintChat("[SmokeFish] No valid smoke found in simulation.");
+            m_LastSimBest.reset();
+            m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02Impossible position.\x01");
+            m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
             return;
         }
         m_VerifyIdx = 0;
@@ -761,35 +1046,56 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         break;
     }
     case TrialState::Throw: {
-        // Release buttons on throw tick; apply Jump / W+Jump if requested.
+        // Release buttons on throw tick; for Jump throws, fire +jump 1 tick BEFORE releasing LMB
+        // because ExecuteCommand("+jump") applies on the next tick.
         const bool NeedsJump =
             (Spec.Mode.Move == MoveMode::Jump || Spec.Mode.Move == MoveMode::WJump ||
              Spec.Mode.Move == MoveMode::RunJump);
         const bool NeedsForward =
             (Spec.Mode.Move == MoveMode::WJump || Spec.Mode.Move == MoveMode::Run ||
              Spec.Mode.Move == MoveMode::RunJump);
-        OutButtons.Jump = NeedsJump && (m_StateTicks == 0);
-        OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
-        if (m_StateTicks == 0) {
-            if (NeedsForward) {
-                m_Bridge.ExecuteCommand("+forward");
-            }
-            if (NeedsJump) {
+        const bool UseLmb =
+            (Spec.Mode.Button == ButtonMode::Lmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+        const bool UseRmb =
+            (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
+
+        if (NeedsJump) {
+            OutButtons.Jump = (m_StateTicks == 0);
+            OutButtons.Forward = NeedsForward && (m_StateTicks <= 1);
+            if (m_StateTicks == 0) {
+                OutButtons.Attack = UseLmb;
+                OutButtons.Attack2 = UseRmb;
+                if (NeedsForward) {
+                    m_Bridge.ExecuteCommand("+forward");
+                }
                 m_Bridge.ExecuteCommand("+jump");
-            }
-            m_Bridge.SetMouseButtons(false, false);
-        } else {
-            if (NeedsJump) {
+            } else if (m_StateTicks == 1) {
+                m_Bridge.SetMouseButtons(false, false);
                 m_Bridge.ExecuteCommand("-jump");
+                if (NeedsForward) {
+                    m_Bridge.ExecuteCommand("-forward");
+                }
             }
-            if (NeedsForward) {
+            ++m_StateTicks;
+            if (m_StateTicks >= kThrowReleaseTicks + 1) {
+                m_State = TrialState::FastForward;
+                m_StateTicks = 0;
+            }
+        } else {
+            OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
+            if (m_StateTicks == 0) {
+                if (NeedsForward) {
+                    m_Bridge.ExecuteCommand("+forward");
+                }
+                m_Bridge.SetMouseButtons(false, false);
+            } else if (NeedsForward) {
                 m_Bridge.ExecuteCommand("-forward");
             }
-        }
-        ++m_StateTicks;
-        if (m_StateTicks >= kThrowReleaseTicks) {
-            m_State = TrialState::FastForward;
-            m_StateTicks = 0;
+            ++m_StateTicks;
+            if (m_StateTicks >= kThrowReleaseTicks) {
+                m_State = TrialState::FastForward;
+                m_StateTicks = 0;
+            }
         }
         break;
     }
@@ -822,6 +1128,30 @@ void TrialController::OnSmokeDetonated(Vec3 Pos) noexcept {
     std::scoped_lock Lock(m_Mutex);
     if (m_State == TrialState::WaitDetonate || m_State == TrialState::FastForward) {
         FinishTrial(Pos, false);
+        return;
+    }
+    if (m_State == TrialState::Idle && m_DemoTrackSmoke && m_LastSimBest.has_value() &&
+        m_LastSimBest->DetonationPos.has_value()) {
+        const Vec3 Sim = *m_LastSimBest->DetonationPos;
+        const float Dx = Pos.X - Sim.X;
+        const float Dy = Pos.Y - Sim.Y;
+        const float Dz = Pos.Z - Sim.Z;
+        const double SimErr = ComputeLoss(Pos, Sim);
+        const double TargetErr = ComputeLoss(Pos, m_Target);
+
+        char HudBuf[224];
+        std::snprintf(HudBuf, sizeof(HudBuf),
+                      " \x01[SmokeFish] Real vs Sim: \x04%.1fu\x01 (dX=%.1f dY=%.1f dZ=%.1f) | "
+                      "Target err: \x04%.1fu\x01.",
+                      SimErr, Dx, Dy, Dz, TargetErr);
+        m_Bridge.PrintHudChatOnly(HudBuf);
+
+        char ConBuf[280];
+        std::snprintf(ConBuf, sizeof(ConBuf),
+                      "[SmokeFish] [Debug] Real=(%.2f, %.2f, %.2f) Sim=(%.2f, %.2f, %.2f) "
+                      "SimErr=%.2fu (dX=%.1f dY=%.1f dZ=%.1f) TargetErr=%.2fu",
+                      Pos.X, Pos.Y, Pos.Z, Sim.X, Sim.Y, Sim.Z, SimErr, Dx, Dy, Dz, TargetErr);
+        m_Bridge.PrintConsoleOnly(ConBuf);
     }
 }
 
