@@ -19,9 +19,12 @@ namespace {
 constexpr float kFastTimescale = 4.0f;
 constexpr float kNormalTimescale = 1.0f;
 constexpr float kMaxFlightSeconds = 10.0f;
-constexpr int kResetSettleTicks = 64;
-constexpr int kPinPullTicks = 24;
-constexpr int kThrowReleaseTicks = 2;
+constexpr float kResetSettleSeconds = 1.25f;
+constexpr float kPinPullSeconds = 0.45f;
+constexpr float kJumpReleaseDelaySeconds = 0.025f;
+constexpr float kJumpHoldSeconds = 0.10f;
+constexpr float kThrowReleaseSeconds = 0.14f;
+constexpr float kTickSeconds = 1.0f / 64.0f;
 constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
 
 void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
@@ -527,9 +530,9 @@ void TrialController::StartFuzz(Vec3 Origin, int Count, bool JumpOnly) noexcept 
 
     char Msg[160];
     std::snprintf(Msg, sizeof(Msg),
-                  " \x01[SmokeFish] Fuzzing \x04%zu\x01 throws at 10x timescale (\x09!stop\x01 to "
+                  " \x01[SmokeFish] Fuzzing \x04%zu\x01 throws at %.0fx timescale (\x09!stop\x01 to "
                   "cancel)...",
-                  m_FuzzQueue.size());
+                  m_FuzzQueue.size(), static_cast<double>(kFastTimescale));
     m_Bridge.PrintHudChatOnly(Msg);
     m_Bridge.PrintConsoleOnly("[SmokeFish] Fuzz started -> d:/Projects/Smokes/fuzz_results.csv");
     BeginNextTrial();
@@ -544,7 +547,8 @@ void TrialController::Stop() noexcept {
     m_IsFuzzing = false;
     m_FuzzQueue.clear();
     m_CurrentSpec.reset();
-    m_StateTicks = 0;
+    m_StateElapsed = 0.0f;
+    m_StateSubStep = 0;
     m_FlightElapsed = 0.0f;
     m_Bridge.SetMouseButtons(false, false);
     m_Bridge.ExecuteCommand("-jump");
@@ -579,7 +583,8 @@ void TrialController::BeginNextTrial() noexcept {
         }
         m_CurrentSpec = m_FuzzQueue[m_FuzzIdx].Spec;
         m_State = TrialState::Reset;
-        m_StateTicks = 0;
+        m_StateElapsed = 0.0f;
+        m_StateSubStep = 0;
         m_FlightElapsed = 0.0f;
         return;
     }
@@ -604,7 +609,8 @@ void TrialController::BeginNextTrial() noexcept {
     }
     m_CurrentSpec = Next;
     m_State = TrialState::Reset;
-    m_StateTicks = 0;
+    m_StateElapsed = 0.0f;
+    m_StateSubStep = 0;
     m_FlightElapsed = 0.0f;
 }
 
@@ -1094,12 +1100,13 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
     }
 
     const ThrowSpec& Spec = *m_CurrentSpec;
+    const float SafeDt = (std::isfinite(DeltaTime) && DeltaTime > 0.0f) ? DeltaTime : 0.0f;
     OutButtons = InputButtons{};
     OutAngle = Spec.ViewAngle;
 
     switch (m_State) {
     case TrialState::Reset: {
-        if (m_StateTicks == 0) {
+        if (m_StateSubStep == 0) {
             m_Bridge.SetTimescale(kNormalTimescale);
             m_Bridge.SetMouseButtons(false, false);
             m_Bridge.ExecuteCommand("-jump");
@@ -1111,13 +1118,20 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
                           Spec.ViewAngle.Yaw);
             m_Bridge.ExecuteCommand(Cmd);
             m_Bridge.ZeroVelocity();
-        } else if (m_StateTicks == 8 || m_StateTicks == 24) {
             m_Bridge.ExecuteCommand("slot8");
+            m_StateSubStep = 1;
+        } else if (m_StateSubStep == 1 && m_StateElapsed >= 0.15f) {
+            m_Bridge.ExecuteCommand("slot8");
+            m_StateSubStep = 2;
+        } else if (m_StateSubStep == 2 && m_StateElapsed >= 0.35f) {
+            m_Bridge.ExecuteCommand("slot8");
+            m_StateSubStep = 3;
         }
-        ++m_StateTicks;
-        if (m_StateTicks >= kResetSettleTicks) {
+        m_StateElapsed += SafeDt;
+        if (m_StateElapsed >= kResetSettleSeconds) {
             m_State = TrialState::Aim;
-            m_StateTicks = 0;
+            m_StateElapsed = 0.0f;
+            m_StateSubStep = 0;
         }
         break;
     }
@@ -1129,13 +1143,15 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Attack = UseLmb;
         OutButtons.Attack2 = UseRmb;
-        if (m_StateTicks == 0) {
+        if (m_StateSubStep == 0) {
             m_Bridge.SetMouseButtons(UseLmb, UseRmb);
+            m_StateSubStep = 1;
         }
-        ++m_StateTicks;
-        if (m_StateTicks >= kPinPullTicks) {
+        m_StateElapsed += SafeDt;
+        if (m_StateElapsed >= kPinPullSeconds) {
             m_State = (Spec.RunTicks > 0) ? TrialState::RunHold : TrialState::Throw;
-            m_StateTicks = 0;
+            m_StateElapsed = 0.0f;
+            m_StateSubStep = 0;
         }
         break;
     }
@@ -1145,19 +1161,19 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         OutButtons.Attack2 =
             (Spec.Mode.Button == ButtonMode::Rmb || Spec.Mode.Button == ButtonMode::LmbRmb);
         OutButtons.Forward = true;
-        if (m_StateTicks == 0) {
+        if (m_StateSubStep == 0) {
             m_Bridge.ExecuteCommand("+forward");
+            m_StateSubStep = 1;
         }
-        ++m_StateTicks;
-        if (m_StateTicks >= Spec.RunTicks) {
+        m_StateElapsed += SafeDt;
+        if (m_StateElapsed >= static_cast<float>(Spec.RunTicks) * kTickSeconds) {
             m_State = TrialState::Throw;
-            m_StateTicks = 0;
+            m_StateElapsed = 0.0f;
+            m_StateSubStep = 0;
         }
         break;
     }
     case TrialState::Throw: {
-        // Release buttons on throw tick; for Jump throws, fire +jump 1 tick BEFORE releasing LMB
-        // because ExecuteCommand("+jump") applies on the next tick.
         const bool NeedsJump =
             (Spec.Mode.Move == MoveMode::Jump || Spec.Mode.Move == MoveMode::WJump ||
              Spec.Mode.Move == MoveMode::RunJump);
@@ -1166,36 +1182,44 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
              Spec.Mode.Move == MoveMode::RunJump);
 
         if (NeedsJump) {
-            if (m_StateTicks == 0) {
+            if (m_StateSubStep == 0) {
                 OutButtons.Jump = true;
                 OutButtons.Forward = NeedsForward;
                 if (NeedsForward) {
                     m_Bridge.ExecuteCommand("+forward");
                 }
                 m_Bridge.ExecuteCommand("+jump");
+                m_StateSubStep = 1;
+            } else if (m_StateSubStep == 1 && m_StateElapsed >= kJumpReleaseDelaySeconds) {
                 m_Bridge.SetMouseButtons(false, false);
-            } else if (m_StateTicks == 2) {
+                m_StateSubStep = 2;
+            } else if (m_StateSubStep == 2 && m_StateElapsed >= kJumpHoldSeconds) {
                 m_Bridge.ExecuteCommand(NeedsForward ? "-jump; -forward" : "-jump");
+                m_StateSubStep = 3;
             }
-            ++m_StateTicks;
-            if (m_StateTicks >= kThrowReleaseTicks + 2) {
+            m_StateElapsed += SafeDt;
+            if (m_StateElapsed >= kThrowReleaseSeconds) {
                 m_State = TrialState::FastForward;
-                m_StateTicks = 0;
+                m_StateElapsed = 0.0f;
+                m_StateSubStep = 0;
             }
         } else {
-            OutButtons.Forward = NeedsForward && (m_StateTicks == 0);
-            if (m_StateTicks == 0) {
+            OutButtons.Forward = NeedsForward && (m_StateSubStep == 0);
+            if (m_StateSubStep == 0) {
                 if (NeedsForward) {
                     m_Bridge.ExecuteCommand("+forward");
                 }
                 m_Bridge.SetMouseButtons(false, false);
-            } else if (NeedsForward) {
+                m_StateSubStep = 1;
+            } else if (m_StateSubStep == 1 && NeedsForward && m_StateElapsed >= 0.05f) {
                 m_Bridge.ExecuteCommand("-forward");
+                m_StateSubStep = 2;
             }
-            ++m_StateTicks;
-            if (m_StateTicks >= kThrowReleaseTicks) {
+            m_StateElapsed += SafeDt;
+            if (m_StateElapsed >= kThrowReleaseSeconds) {
                 m_State = TrialState::FastForward;
-                m_StateTicks = 0;
+                m_StateElapsed = 0.0f;
+                m_StateSubStep = 0;
             }
         }
         break;
@@ -1209,9 +1233,8 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
         break;
     }
     case TrialState::WaitDetonate: {
-        if (std::isfinite(DeltaTime) && DeltaTime > 0.0f) {
-            m_FlightElapsed += DeltaTime;
-        }
+        const float Scale = m_IsDemo ? kNormalTimescale : kFastTimescale;
+        m_FlightElapsed += SafeDt * Scale;
         if (m_FlightElapsed >= kMaxFlightSeconds) {
             FinishTrial(std::nullopt, true);
         }

@@ -175,10 +175,9 @@ private:
     int m_BgSpotsSearched = 0;
     std::unique_ptr<Optimizer::SmokeOptimizer> m_Optimizer;
     std::optional<ThrowSpec> m_CurrentSpec;
-    int m_StateTicks = 0;
+    float m_StateElapsed = 0.0f;
+    int m_StateSubStep = 0;
     float m_FlightElapsed = 0.0f;
-    float m_JumpStartZ = 0.0f;
-    int m_JumpReleaseTick = -1;
 };
 
 } // namespace Smokes::Game
