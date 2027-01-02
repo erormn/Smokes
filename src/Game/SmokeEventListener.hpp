@@ -217,7 +217,7 @@ public:
             Cfg.Budget =
                 (Parsed.Depth <= 10) ? (Parsed.Depth * 150) : (std::min)(Parsed.Depth, 2000);
             if (Parsed.Depth >= 3) {
-                Cfg.YawMarginDeg = 65.0f;
+                Cfg.YawMarginDeg = (Parsed.Depth >= 8) ? 95.0f : (Parsed.Depth >= 5) ? 80.0f : 65.0f;
                 Cfg.StaticOnly = false;
             }
 

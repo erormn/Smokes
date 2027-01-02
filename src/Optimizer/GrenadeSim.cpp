@@ -126,7 +126,9 @@ template <typename TracerT>
                 break;
             }
 
-            Vel.Z -= HalfG * Hit.Fraction;
+            // Apply exact gravity over elapsed substep (RemainingDt * Hit.Fraction),
+            // undoing the unused portion of the pre-trace HalfG.
+            Vel.Z += HalfG - kGravity * RemainingDt * Hit.Fraction;
             Pos.X += Hit.Normal.X * 0.1f;
             Pos.Y += Hit.Normal.Y * 0.1f;
             Pos.Z += Hit.Normal.Z * 0.1f;
@@ -185,7 +187,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
                 break;
             }
             ThrowSpec Cand = Best.Spec;
-            Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+            Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
             Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
 
             ++Evals;
@@ -217,7 +219,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             OutNudgeDir = Angle{0.0f, 0.0f};
             for (const auto& Off : StabOffs) {
                 ThrowSpec P = Spec;
-                P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                P.ViewAngle.Pitch = std::clamp(P.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
                 P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + Off.Yaw);
                 const auto L = SimulateSmoke(P, Tracer);
                 if (L.has_value() && ComputeLoss(*L, Target) <= StabLimit) {
@@ -236,7 +238,7 @@ TrialResult RefineLineup(const TrialResult& InitialBest, Vec3 Target, const IWor
             for (const float Scale : {1.25f, 2.0f, 3.0f}) {
                 ThrowSpec Cand = Best.Spec;
                 Cand.ViewAngle.Pitch =
-                    std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 10.0f);
+                    std::clamp(Cand.ViewAngle.Pitch + NudgeDir.Pitch * Scale, -89.0f, 45.0f);
                 Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + NudgeDir.Yaw * Scale);
                 float CandFlight = 0.0f;
                 const auto Landing = SimulateSmoke(Cand, Tracer, &CandFlight);

@@ -686,11 +686,21 @@ void TrialController::StepSimSearch() noexcept {
                     m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
                     return;
                 }
-                m_RefineStep = 2.0f;
-                m_RefineEvals = 0;
-                m_RefineDirIdx = 0;
-                m_RefineImproved = false;
-                m_SimStage = SimStage::Refine;
+                if (m_SimRefined.Loss <= m_SimConfig.Tolerance) {
+                    // Already refined + stability-centered by ParallelSearch; skip greedy
+                    // loss-only Refine so we don't pull the aim back onto an unstable edge.
+                    m_StabIdx = 0;
+                    m_StabPassed = 0;
+                    m_StabNudgeDir = Angle{};
+                    m_StabNudged = false;
+                    m_SimStage = SimStage::Stability;
+                } else {
+                    m_RefineStep = 2.0f;
+                    m_RefineEvals = 0;
+                    m_RefineDirIdx = 0;
+                    m_RefineImproved = false;
+                    m_SimStage = SimStage::Refine;
+                }
             } else {
                 const ThrowSpec& CandSpec = m_BgCandidates[m_VerifyIdx].Spec;
                 ++m_VerifyIdx;
@@ -735,37 +745,15 @@ void TrialController::StepSimSearch() noexcept {
                     const bool CandInTol = (Loss <= m_SimConfig.Tolerance);
                     const bool BestInTol =
                         (!m_SimRefined.TimedOut && m_SimRefined.Loss <= m_SimConfig.Tolerance);
-                    auto MoveRank = [](MoveMode M) noexcept {
-                        switch (M) {
-                        case MoveMode::Stand:
-                            return 0;
-                        case MoveMode::Jump:
-                            return 1;
-                        case MoveMode::WJump:
-                            return 2;
-                        case MoveMode::Run:
-                            return 3;
-                        case MoveMode::RunJump:
-                            return 4;
-                        }
-                        return 5;
-                    };
-                    bool Better = m_SimRefined.TimedOut;
-                    if (!Better) {
-                        if (CandInTol != BestInTol) {
-                            Better = CandInTol;
-                        } else if (CandInTol) {
-                            const int CR = MoveRank(CandSpec.Mode.Move);
-                            const int BR = MoveRank(m_SimRefined.Spec.Mode.Move);
-                            Better = (CR < BR) || (CR == BR && Loss < m_SimRefined.Loss);
-                        } else {
-                            Better = (Loss < m_SimRefined.Loss);
-                        }
-                    }
                     const TrialResult Verified{CandSpec, Landing, Loss, false, FlightSec};
-                    if (CandInTol) {
+                    if (CandInTol && FlightSec <= 6.5f) {
                         m_VerifiedLineups.push_back(Verified);
                     }
+                    // Preserve ParallelSearch's stability/landmark/robustness/flight ranking:
+                    // take the first candidate that verifies in-tolerance; otherwise best loss.
+                    const bool Better =
+                        m_SimRefined.TimedOut || (CandInTol && !BestInTol) ||
+                        (!BestInTol && !CandInTol && Loss < m_SimRefined.Loss);
                     if (Better) {
                         m_SimRefined = Verified;
                     }
@@ -806,11 +794,21 @@ void TrialController::StepSimSearch() noexcept {
                     return;
                 }
                 m_SimRefined = *Best;
-                m_RefineStep = 2.0f;
-                m_RefineEvals = 0;
-                m_RefineDirIdx = 0;
-                m_RefineImproved = false;
-                m_SimStage = SimStage::Refine;
+                if (m_SimRefined.Loss <= m_SimConfig.Tolerance) {
+                    // Already refined + stability-centered by ParallelSearch; skip greedy
+                    // loss-only Refine so we don't pull the aim back onto an unstable edge.
+                    m_StabIdx = 0;
+                    m_StabPassed = 0;
+                    m_StabNudgeDir = Angle{};
+                    m_StabNudged = false;
+                    m_SimStage = SimStage::Stability;
+                } else {
+                    m_RefineStep = 2.0f;
+                    m_RefineEvals = 0;
+                    m_RefineDirIdx = 0;
+                    m_RefineImproved = false;
+                    m_SimStage = SimStage::Refine;
+                }
             }
         } else if (m_SimStage == SimStage::Refine) {
             if (m_RefineEvals >= kRefineMaxEvals || m_RefineStep < 0.05f) {
@@ -828,7 +826,7 @@ void TrialController::StepSimSearch() noexcept {
                 };
                 const auto& Off = Offsets[m_RefineDirIdx];
                 ThrowSpec Cand = m_SimRefined.Spec;
-                Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                Cand.ViewAngle.Pitch = std::clamp(Cand.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
                 Cand.ViewAngle.Yaw = NormalizeYaw(Cand.ViewAngle.Yaw + Off.Yaw);
 
                 ++m_RefineEvals;
@@ -859,7 +857,7 @@ void TrialController::StepSimSearch() noexcept {
             const Angle StabOffs[4] = {{0.2f, 0.0f}, {-0.2f, 0.0f}, {0.0f, 0.2f}, {0.0f, -0.2f}};
             ThrowSpec P = m_SimRefined.Spec;
             P.ViewAngle.Pitch =
-                std::clamp(P.ViewAngle.Pitch + StabOffs[m_StabIdx].Pitch, -89.0f, 10.0f);
+                std::clamp(P.ViewAngle.Pitch + StabOffs[m_StabIdx].Pitch, -89.0f, 45.0f);
             P.ViewAngle.Yaw = NormalizeYaw(P.ViewAngle.Yaw + StabOffs[m_StabIdx].Yaw);
             if (const auto L = Optimizer::SimulateSmoke(P, *Tracer);
                 L.has_value() && ComputeLoss(*L, m_Target) <= m_SimConfig.Tolerance * 1.5) {
@@ -876,7 +874,7 @@ void TrialController::StepSimSearch() noexcept {
                     m_StabNudged = true;
                     ThrowSpec Nudged = m_SimRefined.Spec;
                     Nudged.ViewAngle.Pitch = std::clamp(
-                        Nudged.ViewAngle.Pitch + m_StabNudgeDir.Pitch * 1.5f, -89.0f, 10.0f);
+                        Nudged.ViewAngle.Pitch + m_StabNudgeDir.Pitch * 1.5f, -89.0f, 45.0f);
                     Nudged.ViewAngle.Yaw =
                         NormalizeYaw(Nudged.ViewAngle.Yaw + m_StabNudgeDir.Yaw * 1.5f);
                     float NudgedFlight = 0.0f;
@@ -886,7 +884,7 @@ void TrialController::StepSimSearch() noexcept {
                         for (const auto& Off : StabOffs) {
                             ThrowSpec NP = Nudged;
                             NP.ViewAngle.Pitch =
-                                std::clamp(NP.ViewAngle.Pitch + Off.Pitch, -89.0f, 10.0f);
+                                std::clamp(NP.ViewAngle.Pitch + Off.Pitch, -89.0f, 45.0f);
                             NP.ViewAngle.Yaw = NormalizeYaw(NP.ViewAngle.Yaw + Off.Yaw);
                             if (const auto L2 = Optimizer::SimulateSmoke(NP, *Tracer);
                                 L2.has_value() &&
@@ -914,11 +912,14 @@ void TrialController::StepSimSearch() noexcept {
 
 void TrialController::FinishSimSearch() noexcept {
     m_State = TrialState::Idle;
+    constexpr float kMaxReliableFlightSec = 6.5f;
     if (m_SimRefined.TimedOut || !m_SimRefined.DetonationPos.has_value() ||
-        m_SimRefined.Loss > m_SimConfig.Tolerance) {
+        m_SimRefined.Loss > m_SimConfig.Tolerance || m_StabPassed < 3 ||
+        m_SimRefined.FlightSeconds > kMaxReliableFlightSec) {
         m_LastSimBest.reset();
+        m_SavedLineups.clear();
         m_Bridge.PrintHudChatOnly(" \x01[SmokeFish] \x02Impossible position.\x01");
-        m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position.");
+        m_Bridge.PrintConsoleOnly("[SmokeFish] Impossible position (no reliable lineup).");
         return;
     }
 

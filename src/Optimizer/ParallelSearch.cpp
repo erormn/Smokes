@@ -143,7 +143,8 @@ constexpr float kDegToRad = 0.01745329251994329577f;
     return Move == MoveMode::Run || Move == MoveMode::RunJump;
 }
 
-[[nodiscard]] std::vector<ThrowMode> BuildOrderedModes(Vec3 Origin, Vec3 Target, bool StaticOnly) {
+[[nodiscard]] std::vector<ThrowMode> BuildOrderedModes(Vec3 Origin, Vec3 Target,
+                                                       bool /*StaticOnly*/) {
     const float HorizDist = std::hypot(Target.X - Origin.X, Target.Y - Origin.Y);
     const float DropBonus = std::max(0.0f, Origin.Z - Target.Z) * 1.5f;
     const float EffDist = std::max(0.0f, HorizDist - DropBonus);
@@ -166,13 +167,6 @@ constexpr float kDegToRad = 0.01745329251994329577f;
     }
     if (EffDist <= 1050.0f) {
         Modes.push_back({ButtonMode::Rmb, MoveMode::Jump});
-    }
-    if (EffDist > 1650.0f || !StaticOnly) {
-        Modes.push_back({ButtonMode::Lmb, MoveMode::WJump});
-    }
-    if (!StaticOnly) {
-        Modes.push_back({ButtonMode::Lmb, MoveMode::Run});
-        Modes.push_back({ButtonMode::Lmb, MoveMode::RunJump});
     }
     return Modes;
 }
@@ -388,7 +382,10 @@ void SearchSpotThreeStage(Vec3 Spot, Vec3 Target, const IWorldTracer& Tracer,
     const float BaseYaw =
         NormalizeYaw(std::atan2(Target.Y - Spot.Y, Target.X - Spot.X) * kRadToDeg);
     const auto Modes = BuildOrderedModes(Spot, Target, Config.StaticOnly);
-    const float GridStep = (Config.BudgetPerSpot >= 300) ? 2.0f : 3.0f;
+    const float GridStep = (Config.BudgetPerSpot >= 1200)  ? 1.25f
+                           : (Config.BudgetPerSpot >= 750) ? 1.5f
+                           : (Config.BudgetPerSpot >= 300) ? 2.0f
+                                                           : 3.0f;
     const int PitchSteps =
         std::max(2, static_cast<int>(std::floor((kPitchMax - kPitchMin) / GridStep)) + 1);
     const int YawSteps =
@@ -629,9 +626,10 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
     std::mutex ResultsMutex;
     std::vector<RankedCandidate> AllRanked;
 
+    const int EarlyStopCleanHits = (Config.BudgetPerSpot >= 750) ? 4 : 2;
     auto WorkerFn = [&]() {
         while (!CancelFlag.load(std::memory_order_acquire)) {
-            if (CleanHitsFound.load(std::memory_order_acquire) >= 2) {
+            if (CleanHitsFound.load(std::memory_order_acquire) >= EarlyStopCleanHits) {
                 break;
             }
             const std::size_t Idx = NextSpot.fetch_add(1, std::memory_order_acq_rel);
