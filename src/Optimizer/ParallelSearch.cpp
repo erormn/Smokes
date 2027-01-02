@@ -68,9 +68,11 @@ constexpr float kRadToDeg = 57.295779513082320876f;
 
 struct RankedCandidate {
     TrialResult Result{};
-    int Stable4 = 0;     // 0..4 pass at +-0.2 deg
-    int MarginScore = 0; // 0..8 pass at +-0.5 deg and +-1.0 deg
+    int Stable4 = 0;  // 0..4 pass at +-0.2 deg
+    int Margin05 = 0; // 0..4 pass at +-0.5 deg
+    int Margin10 = 0; // 0..4 pass at +-1.0 deg
     bool InTol = false;
+    bool TightHit = false; // Loss <= Tolerance * 0.6
 };
 
 [[nodiscard]] int FlightTier(float FlightSeconds) noexcept {
@@ -96,6 +98,14 @@ struct RankedCandidate {
         if (A.Stable4 != B.Stable4) {
             return A.Stable4 > B.Stable4;
         }
+        const bool AWide = (A.Margin05 >= 3);
+        const bool BWide = (B.Margin05 >= 3);
+        if (AWide != BWide) {
+            return AWide;
+        }
+        if (A.TightHit != B.TightHit) {
+            return A.TightHit;
+        }
         const int ARank = MoveSimplicityRank(A.Result.Spec.Mode.Move);
         const int BRank = MoveSimplicityRank(B.Result.Spec.Mode.Move);
         if (ARank != BRank) {
@@ -106,8 +116,11 @@ struct RankedCandidate {
         if (AFlight != BFlight) {
             return AFlight < BFlight;
         }
-        if (A.MarginScore != B.MarginScore) {
-            return A.MarginScore > B.MarginScore;
+        if (A.Margin05 != B.Margin05) {
+            return A.Margin05 > B.Margin05;
+        }
+        if (A.Margin10 != B.Margin10) {
+            return A.Margin10 > B.Margin10;
         }
     }
     return A.Result.Loss < B.Result.Loss;
@@ -123,6 +136,7 @@ struct RankedCandidate {
     RankedCandidate Rc{};
     Rc.Result = Best;
     Rc.InTol = (!Best.TimedOut && Best.Loss <= Tolerance);
+    Rc.TightHit = (!Best.TimedOut && Best.Loss <= Tolerance * 0.6);
     if (!Rc.InTol) {
         return Rc;
     }
@@ -142,7 +156,8 @@ struct RankedCandidate {
 
     // Probe wider safe-window rings (+-0.5 deg, +-1.0 deg) to rank wider windows first.
     if (Rc.Stable4 == 4) {
-        for (const float Deg : {0.5f, 1.0f}) {
+        const auto ProbeRing = [&](float Deg) {
+            int Pass = 0;
             const Angle Ring[4] = {{Deg, 0.0f}, {-Deg, 0.0f}, {0.0f, Deg}, {0.0f, -Deg}};
             for (const auto& Off : Ring) {
                 ThrowSpec P = Best.Spec;
@@ -151,10 +166,13 @@ struct RankedCandidate {
                 ++OutEvals;
                 if (const auto L = SimulateSmoke(P, Tracer);
                     L.has_value() && ComputeLoss(*L, Target) <= StabLimit) {
-                    ++Rc.MarginScore;
+                    ++Pass;
                 }
             }
-        }
+            return Pass;
+        };
+        Rc.Margin05 = ProbeRing(0.5f);
+        Rc.Margin10 = ProbeRing(1.0f);
     }
     return Rc;
 }
@@ -440,10 +458,9 @@ ParallelSearchResult RunParallelSearch(Vec3 Origin, Vec3 Target, const IWorldTra
 
             std::sort(SpotCands.begin(), SpotCands.end(), IsBetterCandidate);
             const auto& Top = SpotCands.front();
-            if (Top.InTol && Top.Stable4 == 4 &&
+            if (Top.InTol && Top.Stable4 == 4 && Top.Margin05 >= 3 && Top.TightHit &&
                 MoveSimplicityRank(Top.Result.Spec.Mode.Move) <= 1 &&
-                FlightTier(Top.Result.FlightSeconds) == 0 &&
-                Top.Result.Loss <= Config.Tolerance * 0.6) {
+                FlightTier(Top.Result.FlightSeconds) == 0) {
                 CleanHitsFound.fetch_add(1, std::memory_order_acq_rel);
             }
 

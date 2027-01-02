@@ -89,6 +89,20 @@ add_executable(SmokeFishCalibrateSim
 )
 target_link_libraries(SmokeFishCalibrateSim PRIVATE SmokesCore)
 
+add_library(SmokeFishAuditLib STATIC
+    tools/Audit/LandmarkProbe.cpp
+    tools/Audit/AuditChecks.cpp
+    tools/Audit/ReplayRunner.cpp
+    tools/Audit/ReportWriters.cpp
+)
+target_include_directories(SmokeFishAuditLib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/Audit)
+target_link_libraries(SmokeFishAuditLib PUBLIC SmokesCore)
+
+add_executable(SmokeFishAudit
+    tools/Audit/Main.cpp
+)
+target_link_libraries(SmokeFishAudit PRIVATE SmokeFishAuditLib)
+
 if(SMOKES_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(
@@ -110,8 +124,9 @@ if(SMOKES_BUILD_TESTS)
         tests/CoreAndScannerTests.cpp
         tests/TrialControllerTests.cpp
         tests/SolverBenchmarkTests.cpp
+        tests/AuditFrameworkTests.cpp
     )
-    target_link_libraries(SmokeFishTests PRIVATE SmokesCore Catch2::Catch2WithMain)
+    target_link_libraries(SmokeFishTests PRIVATE SmokesCore SmokeFishAuditLib Catch2::Catch2WithMain)
     include(CTest)
     include(Catch)
     catch_discover_tests(SmokeFishTests)

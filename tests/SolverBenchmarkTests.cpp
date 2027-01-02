@@ -1,3 +1,4 @@
+#include "LineupAuditFramework.hpp"
 #include "Map/MapGeometry.hpp"
 #include "Optimizer/GrenadeSim.hpp"
 #include "Optimizer/ParallelSearch.hpp"
@@ -9,6 +10,8 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <iomanip>
+#include <iostream>
 #include <vector>
 
 using Smokes::Angle;
@@ -173,4 +176,44 @@ TEST_CASE("Dust2 multi-spot 3-stage solver accuracy & stability benchmark",
         REQUIRE(Best.Loss <= Cfg.Tolerance);
         REQUIRE(CountStableNeighbors(Best.Spec, S.Target, Geo, Cfg.Tolerance * 1.5) >= 3);
     }
+}
+
+TEST_CASE("Lineup quality audit: accuracy + throwability (aim & pos margin) on real maps",
+          "[solver][quality]") {
+    using namespace Smokes::Testing;
+
+    const std::filesystem::path Dust2Path = "d:/Projects/Smokes/maps/de_dust2.s2mg";
+    if (!std::filesystem::exists(Dust2Path)) {
+        SUCCEED("de_dust2.s2mg not present; skipping quality audit");
+        return;
+    }
+
+    const auto GeoOpt = MapGeometry::LoadFromFile(Dust2Path);
+    REQUIRE(GeoOpt.has_value());
+
+    const std::vector<LineupScenario> Scenarios = {
+        {"Dust2 T-Spawn -> Xbox", "de_dust2", {-299.97f, -1163.97f, 77.68f}, {-304.31f, 1429.91f, -27.97f}},
+        {"Dust2 T-Spawn -> Long Corner", "de_dust2", {-299.97f, -1163.96f, 77.68f}, {708.36f, 563.22f, 0.57f}},
+        {"Dust2 Elevator -> Long Doors", "de_dust2", {1004.97f, 2379.97f, 27.47f}, {539.07f, 650.85f, 1.42f}},
+        {"Dust2 Long A -> A-Ramp", "de_dust2", {953.48f, 1035.20f, 0.21f}, {1146.50f, 2150.62f, 3.57f}},
+        {"Dust2 T-Spawn -> Double Doors", "de_dust2", {-420.18f, -840.51f, 93.78f}, {-406.9f, 1633.0f, -126.1f}},
+    };
+
+    const std::vector<QualityRule> Rules = {
+        MaxLossRule(25.0, RuleSeverity::Error),
+        MinAim02Rule(3, RuleSeverity::Error),
+        MinPos4Rule(3, RuleSeverity::Error),
+        DeterminismRule(RuleSeverity::Error),
+        MinAim05Rule(2, RuleSeverity::Warn),
+        MaxFlightRule(6.5f, RuleSeverity::Warn),
+    };
+
+    ParallelSearchConfig Cfg{};
+    Cfg.Tolerance = 25.0;
+    Cfg.BudgetPerSpot = 260;
+    Cfg.SpotRadius = 150.0f; // Multi-spot search, same as in-game !go
+    Cfg.StaticOnly = true;
+
+    const auto Report = RunLineupAudit(*GeoOpt, Scenarios, Rules, Cfg);
+    REQUIRE(Report.TotalFailures == 0);
 }

@@ -1,0 +1,9 @@
+{
+  "scenarios": [
+    {"name":"Dust2 T-Spawn -> Xbox","loss":2.3612,"hit_prob":0.5781,"flight":6.1094,"move":"Jump","landmark":1},
+    {"name":"Dust2 T-Spawn -> Long Corner","loss":6.2064,"hit_prob":0.7812,"flight":3.8438,"move":"Jump","landmark":1},
+    {"name":"Dust2 Elevator -> Long Doors","loss":4.9477,"hit_prob":1.0000,"flight":8.6406,"move":"Jump","landmark":1},
+    {"name":"Dust2 Long A -> A-Ramp","loss":0.3189,"hit_prob":1.0000,"flight":5.2031,"move":"Stand","landmark":1},
+    {"name":"Dust2 T-Spawn -> Double Doors","loss":4.1541,"hit_prob":0.7969,"flight":4.8125,"move":"Jump","landmark":1}
+  ]
+}
