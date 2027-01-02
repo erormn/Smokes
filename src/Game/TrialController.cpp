@@ -27,11 +27,8 @@ constexpr float kThrowReleaseSeconds = 0.14f;
 constexpr float kTickSeconds = 1.0f / 64.0f;
 constexpr auto kSimTickBudget = std::chrono::milliseconds(3);
 
-void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
-                        int G, int B, bool DrawSmokeWall = false) noexcept {
-    const auto* Tracer = Bridge.GetWorldTracer();
-
-    // Normalize surface normal (fallback to +Z).
+[[nodiscard]] Vec3 ResolvePickAnchor(const Optimizer::TraceHit& Hit,
+                                     const Optimizer::IWorldTracer* Tracer) noexcept {
     Vec3 N = Hit.Normal;
     const float NLen = std::sqrt(N.X * N.X + N.Y * N.Y + N.Z * N.Z);
     if (NLen > 1e-4f) {
@@ -43,98 +40,96 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     }
 
     // Both smoke destinations and player throw zones sit upright on the floor; if aiming at
-    // a vertical wall/crate, snap the ring center off the wall and down onto the floor beneath it.
-    Vec3 BasePos = Hit.EndPos;
+    // a vertical wall/crate, snap the anchor off the wall and down onto the floor beneath it.
     if (N.Z <= 0.7f) {
-        Vec3 OffWall{Hit.EndPos.X + N.X * 6.0f, Hit.EndPos.Y + N.Y * 6.0f, Hit.EndPos.Z + 4.0f};
+        const Vec3 OffWall{Hit.EndPos.X + N.X * 6.0f, Hit.EndPos.Y + N.Y * 6.0f,
+                           Hit.EndPos.Z + 4.0f};
         if (Tracer != nullptr) {
             const Vec3 FloorEnd{OffWall.X, OffWall.Y, OffWall.Z - 160.0f};
             const auto FloorHit = Tracer->TraceHull(OffWall, FloorEnd, 0.0f);
             if (FloorHit.Fraction < 1.0f) {
-                BasePos = FloorHit.EndPos;
-            } else {
-                BasePos = OffWall;
-            }
-        } else {
-            BasePos = OffWall;
-        }
-        N = Vec3{0.0f, 0.0f, 1.0f};
-    }
-
-    // Build orthonormal tangent basis (U, V) in the surface plane.
-    const Vec3 Ref = (std::fabs(N.Z) < 0.9f) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
-    Vec3 U{Ref.Y * N.Z - Ref.Z * N.Y, Ref.Z * N.X - Ref.X * N.Z, Ref.X * N.Y - Ref.Y * N.X};
-    const float ULen = std::sqrt(U.X * U.X + U.Y * U.Y + U.Z * U.Z);
-    if (ULen > 1e-4f) {
-        U.X /= ULen;
-        U.Y /= ULen;
-        U.Z /= ULen;
-    }
-    const Vec3 V{N.Y * U.Z - N.Z * U.Y, N.Z * U.X - N.X * U.Z, N.X * U.Y - N.Y * U.X};
-
-    const bool IsFloor = (N.Z > 0.7f);
-    const Vec3 CenterAir{BasePos.X + N.X * 2.0f, BasePos.Y + N.Y * 2.0f, BasePos.Z + N.Z * 2.0f};
-    auto ProjectOntoSurface = [&](Vec3 Raw, float Rad) noexcept -> Vec3 {
-        if (Tracer != nullptr) {
-            if (IsFloor) {
-                // Floor/ramp/stairs mode: trace at chest height (+48u) to clear stairs, ramps &
-                // curbs while stopping cleanly at real walls, then snap down onto the surface.
-                const Vec3 StepStart{BasePos.X, BasePos.Y, BasePos.Z + 48.0f};
-                const Vec3 StepEnd{Raw.X, Raw.Y, Raw.Z + 48.0f};
-                const auto WallHit = Tracer->TraceHull(StepStart, StepEnd, 0.0f);
-                const Vec3 DropTop =
-                    (WallHit.Fraction < 1.0f)
-                        ? Vec3{WallHit.EndPos.X + WallHit.Normal.X * 2.0f,
-                               WallHit.EndPos.Y + WallHit.Normal.Y * 2.0f, WallHit.EndPos.Z}
-                        : StepEnd;
-                const Vec3 DropBot{DropTop.X, DropTop.Y, DropTop.Z - 128.0f};
-                const auto FloorHit = Tracer->TraceHull(DropTop, DropBot, 0.0f);
-                if (FloorHit.Fraction < 1.0f) {
-                    return Vec3{FloorHit.EndPos.X + FloorHit.Normal.X * 1.5f,
-                                FloorHit.EndPos.Y + FloorHit.Normal.Y * 1.5f,
-                                FloorHit.EndPos.Z + FloorHit.Normal.Z * 1.5f};
-                }
-                return Vec3{DropTop.X, DropTop.Y, BasePos.Z + 1.5f};
-            }
-
-            // Wall/steep-surface mode: radial trace catches concave corners and folds onto them.
-            const Vec3 TargetAir{Raw.X + N.X * 2.0f, Raw.Y + N.Y * 2.0f, Raw.Z + N.Z * 2.0f};
-            const auto RadHit = Tracer->TraceHull(CenterAir, TargetAir, 0.0f);
-            if (RadHit.Fraction < 1.0f) {
-                const float Rem = Rad * (1.0f - RadHit.Fraction);
-                const Vec3 WN = RadHit.Normal;
-                Vec3 FoldDir{N.X, N.Y, N.Z};
-                const float Dot = FoldDir.X * WN.X + FoldDir.Y * WN.Y + FoldDir.Z * WN.Z;
-                FoldDir.X -= WN.X * Dot;
-                FoldDir.Y -= WN.Y * Dot;
-                FoldDir.Z -= WN.Z * Dot;
-                const float FLen = std::sqrt(FoldDir.X * FoldDir.X + FoldDir.Y * FoldDir.Y +
-                                             FoldDir.Z * FoldDir.Z);
-                const Vec3 CornerAir{RadHit.EndPos.X + WN.X * 2.0f, RadHit.EndPos.Y + WN.Y * 2.0f,
-                                     RadHit.EndPos.Z + WN.Z * 2.0f};
-                if (FLen > 1e-4f && Rem > 0.5f) {
-                    const float Inv = Rem / FLen;
-                    const Vec3 FoldEnd{CornerAir.X + FoldDir.X * Inv, CornerAir.Y + FoldDir.Y * Inv,
-                                       CornerAir.Z + FoldDir.Z * Inv};
-                    const auto FoldHit = Tracer->TraceHull(CornerAir, FoldEnd, 0.0f);
-                    return (FoldHit.Fraction < 1.0f)
-                               ? Vec3{FoldHit.EndPos.X + FoldHit.Normal.X * 1.5f,
-                                      FoldHit.EndPos.Y + FoldHit.Normal.Y * 1.5f,
-                                      FoldHit.EndPos.Z + FoldHit.Normal.Z * 1.5f}
-                               : FoldEnd;
-                }
-                return CornerAir;
-            }
-
-            const Vec3 DownEnd{Raw.X - N.X * 26.0f, Raw.Y - N.Y * 26.0f, Raw.Z - N.Z * 26.0f};
-            const auto SurfHit = Tracer->TraceHull(TargetAir, DownEnd, 0.0f);
-            if (SurfHit.Fraction < 1.0f) {
-                return Vec3{SurfHit.EndPos.X + SurfHit.Normal.X * 1.5f,
-                            SurfHit.EndPos.Y + SurfHit.Normal.Y * 1.5f,
-                            SurfHit.EndPos.Z + SurfHit.Normal.Z * 1.5f};
+                return FloorHit.EndPos;
             }
         }
-        return Vec3{Raw.X + N.X * 1.5f, Raw.Y + N.Y * 1.5f, Raw.Z + N.Z * 1.5f};
+        return OffWall;
+    }
+    return Hit.EndPos;
+}
+
+void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, float Radius, int R,
+                        int G, int B, bool DrawSmokeWall = false) noexcept {
+    const auto* Tracer = Bridge.GetWorldTracer();
+    const Vec3 BasePos = ResolvePickAnchor(Hit, Tracer);
+
+    // Measure overhead clearance above BasePos so low ceilings/overhangs never trap the radial
+    // trace inside solid geometry.
+    float ProbeLift = 48.0f;
+    if (Tracer != nullptr) {
+        const Vec3 UpStart{BasePos.X, BasePos.Y, BasePos.Z + 2.0f};
+        const Vec3 UpEnd{BasePos.X, BasePos.Y, BasePos.Z + 48.0f};
+        const auto CeilHit = Tracer->TraceHull(UpStart, UpEnd, 0.0f);
+        if (CeilHit.Fraction < 1.0f) {
+            ProbeLift = (std::max)(4.0f, (CeilHit.EndPos.Z - BasePos.Z) - 2.0f);
+        }
+    }
+    const float ProbeZ = BasePos.Z + ProbeLift;
+    const float LowZ = BasePos.Z + (std::min)(ProbeLift, 22.0f);
+
+    auto ProjectOntoSurface = [&](Vec3 Raw) noexcept -> std::optional<Vec3> {
+        if (Tracer == nullptr) {
+            return Vec3{Raw.X, Raw.Y, BasePos.Z + 1.5f};
+        }
+
+        // First trace at low step height (22u, just above CS2's 18u max step) to catch half-walls,
+        // crates, and railings. If hit, distinguish a walkable stair riser (<= 20u jump) from a
+        // solid barrier (> 20u jump).
+        const Vec3 LowStart{BasePos.X, BasePos.Y, LowZ};
+        const Vec3 LowEnd{Raw.X, Raw.Y, LowZ};
+        const auto LowHit = Tracer->TraceHull(LowStart, LowEnd, 0.0f);
+
+        Vec3 DropTop{Raw.X, Raw.Y, ProbeZ};
+        bool ClampedToBarrier = false;
+        if (LowHit.Fraction < 1.0f) {
+            const Vec3 BeforeTop{LowHit.EndPos.X + LowHit.Normal.X * 4.0f,
+                                 LowHit.EndPos.Y + LowHit.Normal.Y * 4.0f, ProbeZ};
+            const Vec3 BeforeBot{BeforeTop.X, BeforeTop.Y, BasePos.Z - 64.0f};
+            const auto BeforeFloor = Tracer->TraceHull(BeforeTop, BeforeBot, 0.0f);
+            const float ZBefore =
+                (BeforeFloor.Fraction < 1.0f) ? BeforeFloor.EndPos.Z : BasePos.Z;
+
+            const Vec3 PastTop{LowHit.EndPos.X - LowHit.Normal.X * 6.0f,
+                               LowHit.EndPos.Y - LowHit.Normal.Y * 6.0f, ProbeZ};
+            const Vec3 PastBot{PastTop.X, PastTop.Y, BasePos.Z - 64.0f};
+            const auto PastFloor = Tracer->TraceHull(PastTop, PastBot, 0.0f);
+            const bool IsWalkableStep =
+                (PastFloor.Fraction < 1.0f) && ((PastFloor.EndPos.Z - ZBefore) <= 20.0f);
+
+            if (!IsWalkableStep) {
+                DropTop = Vec3{LowHit.EndPos.X + LowHit.Normal.X * 2.0f,
+                               LowHit.EndPos.Y + LowHit.Normal.Y * 2.0f, ProbeZ};
+                ClampedToBarrier = true;
+            }
+        }
+
+        if (!ClampedToBarrier) {
+            const Vec3 StepStart{BasePos.X, BasePos.Y, ProbeZ};
+            const Vec3 StepEnd{Raw.X, Raw.Y, ProbeZ};
+            const auto WallHit = Tracer->TraceHull(StepStart, StepEnd, 0.0f);
+            if (WallHit.Fraction < 1.0f) {
+                DropTop = Vec3{WallHit.EndPos.X + WallHit.Normal.X * 2.0f,
+                               WallHit.EndPos.Y + WallHit.Normal.Y * 2.0f, WallHit.EndPos.Z};
+            }
+        }
+
+        const Vec3 DropBot{DropTop.X, DropTop.Y, DropTop.Z - 128.0f};
+        const auto FloorHit = Tracer->TraceHull(DropTop, DropBot, 0.0f);
+        if (FloorHit.Fraction < 1.0f) {
+            return Vec3{FloorHit.EndPos.X + FloorHit.Normal.X * 1.5f,
+                        FloorHit.EndPos.Y + FloorHit.Normal.Y * 1.5f,
+                        FloorHit.EndPos.Z + FloorHit.Normal.Z * 1.5f};
+        }
+        // Empty air (>128u drop off a tall ledge): omit instead of floating in mid-air.
+        return std::nullopt;
     };
 
     constexpr float kLineDur = 0.035f;
@@ -145,29 +140,57 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
     const int RingG = DrawSmokeWall ? 55 : G;
     const int RingB = DrawSmokeWall ? 55 : B;
 
-    Vec3 OuterPts[kMaxSegments]{};
-    const float BaseRadii[2] = {Radius - 1.5f, Radius};
+    // Sample in world-horizontal XY so ramps never foreshorten the circle into an ellipse.
+    std::optional<Vec3> OuterPts[kMaxSegments];
+    for (int I = 0; I < Segments; ++I) {
+        const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
+        const Vec3 Raw{BasePos.X + std::cos(AngleRad) * Radius,
+                       BasePos.Y + std::sin(AngleRad) * Radius, BasePos.Z};
+        OuterPts[I] = ProjectOntoSurface(Raw);
+    }
+
+    auto DrawStepConformingSeg = [&](Vec3 PtA, Vec3 PtB, int Cr, int Cg, int Cb) noexcept {
+        if (std::fabs(PtB.Z - PtA.Z) > 2.0f) {
+            // L-bend over stair risers so lines never cut diagonally through solid steps.
+            const Vec3 Corner =
+                (PtB.Z > PtA.Z) ? Vec3{PtA.X, PtA.Y, PtB.Z} : Vec3{PtB.X, PtB.Y, PtA.Z};
+            Bridge.DrawLine(PtA, Corner, Cr, Cg, Cb, kLineDur, false);
+            Bridge.DrawLine(Corner, PtB, Cr, Cg, Cb, kLineDur, false);
+        } else {
+            Bridge.DrawLine(PtA, PtB, Cr, Cg, Cb, kLineDur, false);
+        }
+    };
+
+    // Derive inner ring from outer ring (1.5u inward in XY) so the two rings never split across
+    // stair risers and we avoid duplicating TraceHull work.
+    const float ArcStep = (kTwoPi * Radius) / static_cast<float>(Segments);
+    const float MaxSegLenSq = (ArcStep * 2.5f + 8.0f) * (ArcStep * 2.5f + 8.0f);
     for (int Ri = 0; Ri < 2; ++Ri) {
-        const float RScale = BaseRadii[Ri];
-        const bool IsOuter = (Ri == 1);
+        const float Inset = (Ri == 0) ? 1.5f : 0.0f;
         const int CurR = (DrawSmokeWall && Ri == 0) ? 255 : RingR;
         const int CurG = (DrawSmokeWall && Ri == 0) ? 140 : RingG;
         const int CurB = (DrawSmokeWall && Ri == 0) ? 120 : RingB;
-        Vec3 RingPts[kMaxSegments]{};
+
+        auto OffsetInward = [&](Vec3 Pt) noexcept -> Vec3 {
+            if (Inset <= 0.0f) {
+                return Pt;
+            }
+            const float Rx = BasePos.X - Pt.X;
+            const float Ry = BasePos.Y - Pt.Y;
+            const float Len = std::hypot(Rx, Ry);
+            if (Len < 1e-3f) {
+                return Pt;
+            }
+            const float Step = (std::min)(Inset, Len * 0.5f);
+            return Vec3{Pt.X + (Rx / Len) * Step, Pt.Y + (Ry / Len) * Step, Pt.Z};
+        };
+
         for (int I = 0; I < Segments; ++I) {
-            const float AngleRad = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
-            const float Ca = std::cos(AngleRad) * RScale;
-            const float Sa = std::sin(AngleRad) * RScale;
-            const Vec3 Raw{BasePos.X + U.X * Ca + V.X * Sa, BasePos.Y + U.Y * Ca + V.Y * Sa,
-                           BasePos.Z + U.Z * Ca + V.Z * Sa};
-            RingPts[I] = ProjectOntoSurface(Raw, RScale);
-        }
-        // Skip segments that jump across doorways, wall corners, or steep ledges.
-        const float ArcStep = (kTwoPi * RScale) / static_cast<float>(Segments);
-        const float MaxSegLenSq = (ArcStep * 2.5f + 8.0f) * (ArcStep * 2.5f + 8.0f);
-        for (int I = 0; I < Segments; ++I) {
-            const Vec3& PtA = RingPts[I];
-            const Vec3& PtB = RingPts[(I + 1) % Segments];
+            if (!OuterPts[I].has_value() || !OuterPts[(I + 1) % Segments].has_value()) {
+                continue;
+            }
+            const Vec3 PtA = OffsetInward(*OuterPts[I]);
+            const Vec3 PtB = OffsetInward(*OuterPts[(I + 1) % Segments]);
             const float Dx = PtB.X - PtA.X;
             const float Dy = PtB.Y - PtA.Y;
             const float Dz = PtB.Z - PtA.Z;
@@ -175,19 +198,13 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
             if (DistSq > MaxSegLenSq || std::fabs(Dz) > 40.0f || DistSq < 0.25f) {
                 continue;
             }
-            Bridge.DrawLine(PtA, PtB, CurR, CurG, CurB, kLineDur, false);
-        }
-        if (IsOuter) {
-            for (int I = 0; I < Segments; ++I) {
-                OuterPts[I] = RingPts[I];
-            }
+            DrawStepConformingSeg(PtA, PtB, CurR, CurG, CurB);
         }
     }
 
     // Valorant-style glowing holographic vertical-rib smoke wall (depth-tested).
-    if (DrawSmokeWall && N.Z > 0.7f) {
+    if (DrawSmokeWall) {
         const float WallHeight = std::clamp(Radius, 48.0f, 144.0f);
-        const float LevelTopZ = BasePos.Z + WallHeight;
         constexpr int kGradSteps = 4;
         const float MinRibSpacing =
             (std::max)(6.0f, ((kTwoPi * Radius) / static_cast<float>(Segments)) * 0.7f);
@@ -197,7 +214,10 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
         Vec3 FirstRib{};
 
         for (int I = 0; I < Segments; ++I) {
-            const Vec3 Base = OuterPts[I];
+            if (!OuterPts[I].has_value()) {
+                continue;
+            }
+            const Vec3 Base = *OuterPts[I];
             // Skip ribs that pile up on the same wall/door edge.
             if (HasPrevRib) {
                 const float Dx = Base.X - PrevRib.X;
@@ -219,9 +239,9 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
             HasPrevRib = true;
 
             const float Theta = (kTwoPi * static_cast<float>(I)) / static_cast<float>(Segments);
-            // Soft wispy top rim wave (+-6% height).
+            // Soft wispy top rim wave (+-6% height), surface-conforming on stairs/ramps.
             const float Wisp = 1.0f + 0.06f * std::sin(Theta * 3.0f) * std::cos(Theta * 5.0f);
-            float PillarH = (std::max)(0.0f, (LevelTopZ - Base.Z) * Wisp);
+            float PillarH = WallHeight * Wisp;
             if (Tracer != nullptr && PillarH > 1.0f) {
                 const Vec3 CeilEnd{Base.X, Base.Y, Base.Z + PillarH};
                 const auto CeilHit = Tracer->TraceHull(Base, CeilEnd, 0.0f);
@@ -262,24 +282,21 @@ void DrawConformingRing(IGameBridge& Bridge, const Optimizer::TraceHit& Hit, flo
         }
     }
 
-    // Center dot (two tight tangent rings) + short normal stem.
+    // Center dot (two tight horizontal rings) + short vertical stem.
     for (const float DotR : {1.5f, 3.0f}) {
         constexpr int kDotSegs = 8;
         Vec3 DotPts[kDotSegs]{};
         for (int I = 0; I < kDotSegs; ++I) {
             const float A = (kTwoPi * static_cast<float>(I)) / static_cast<float>(kDotSegs);
-            const float Ca = std::cos(A) * DotR;
-            const float Sa = std::sin(A) * DotR;
-            DotPts[I] = Vec3{BasePos.X + U.X * Ca + V.X * Sa + N.X * 1.5f,
-                             BasePos.Y + U.Y * Ca + V.Y * Sa + N.Y * 1.5f,
-                             BasePos.Z + U.Z * Ca + V.Z * Sa + N.Z * 1.5f};
+            DotPts[I] = Vec3{BasePos.X + std::cos(A) * DotR, BasePos.Y + std::sin(A) * DotR,
+                             BasePos.Z + 1.5f};
         }
         for (int I = 0; I < kDotSegs; ++I) {
             Bridge.DrawLine(DotPts[I], DotPts[(I + 1) % kDotSegs], R, G, B, kLineDur, false);
         }
     }
-    const Vec3 Center{BasePos.X + N.X * 1.5f, BasePos.Y + N.Y * 1.5f, BasePos.Z + N.Z * 1.5f};
-    const Vec3 Tip{Center.X + N.X * 10.0f, Center.Y + N.Y * 10.0f, Center.Z + N.Z * 10.0f};
+    const Vec3 Center{BasePos.X, BasePos.Y, BasePos.Z + 1.5f};
+    const Vec3 Tip{Center.X, Center.Y, Center.Z + 10.0f};
     Bridge.DrawLine(Center, Tip, R, G, B, kLineDur, false);
 }
 } // namespace
@@ -1028,7 +1045,7 @@ void TrialController::OnTick(InputButtons& OutButtons, Angle& OutAngle, float De
             const bool LmbDown = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
             const bool RmbDown = (::GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
             if (LmbDown && !m_PickLmbWasDown && Hit.has_value()) {
-                PickedPos = Hit->EndPos;
+                PickedPos = ResolvePickAnchor(*Hit, m_Bridge.GetWorldTracer());
                 PickedRadius = CurRadius;
                 PickedCb = std::move(m_OnTargetPicked);
                 m_State = TrialState::Idle;

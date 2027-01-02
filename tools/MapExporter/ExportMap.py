@@ -5,12 +5,32 @@ Extracts Rubikon collision geometry (meshes + convex hulls) from a CS2 map .vpk
 via SmokeFishMapBuilder.exe.
 """
 
+import argparse
 import os
 import struct
 import subprocess
 import sys
 import numpy as np
 import zstandard as zstd
+
+# CS2 competitive defusal map pool (Active Duty + Reserve).
+COMPETITIVE_MAP_POOL = (
+    "de_ancient",
+    "de_anubis",
+    "de_dust2",
+    "de_inferno",
+    "de_mirage",
+    "de_nuke",
+    "de_overpass",
+    "de_train",
+    "de_vertigo",
+)
+
+DEFAULT_CS2_MAPS_DIRS = (
+    r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\maps",
+    r"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\csgo\maps",
+    r"E:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\csgo\maps",
+)
 
 
 def read_cstr(f):
@@ -404,17 +424,26 @@ def extract_triangles_from_phys(root: dict):
     return verts_arr, idx_arr
 
 
-def main():
-    if len(sys.argv) < 3:
-        print("Usage: ExportMap.py <map.vpk> <output.s2mg> [SmokeFishMapBuilder.exe]")
-        sys.exit(1)
-
-    vpk_path = sys.argv[1]
-    out_s2mg = sys.argv[2]
-    builder = sys.argv[3] if len(sys.argv) >= 4 else os.path.join(
-        os.path.dirname(__file__), "..", "..", "build", "x64-debug", "Debug", "SmokeFishMapBuilder.exe"
+def find_default_builder() -> str:
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    candidates = (
+        os.path.join(repo_root, "build", "x64-release", "Release", "SmokeFishMapBuilder.exe"),
+        os.path.join(repo_root, "build", "x64-debug", "Debug", "SmokeFishMapBuilder.exe"),
     )
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return candidates[0]
 
+
+def find_cs2_maps_dir() -> str:
+    for path in DEFAULT_CS2_MAPS_DIRS:
+        if os.path.isdir(path):
+            return path
+    return DEFAULT_CS2_MAPS_DIRS[0]
+
+
+def export_map(vpk_path: str, out_s2mg: str, builder: str) -> None:
     phys = extract_phys_block_from_vpk(vpk_path)
     root = parse_kv3_v5(phys)
     verts, indices = extract_triangles_from_phys(root)
@@ -431,6 +460,48 @@ def main():
     finally:
         if os.path.exists(raw_path):
             os.remove(raw_path)
+
+
+def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--competitive":
+        parser = argparse.ArgumentParser(
+            prog="ExportMap.py --competitive",
+            description="Batch-export the CS2 competitive map pool to .s2mg files.",
+        )
+        parser.add_argument("--competitive", action="store_true", help="Export all competitive maps.")
+        parser.add_argument("--cs2-maps", default=find_cs2_maps_dir(), help="Path to CS2 game/csgo/maps directory.")
+        parser.add_argument(
+            "--out-dir",
+            default=os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "maps")),
+            help="Output directory for .s2mg files.",
+        )
+        parser.add_argument("--builder", default=find_default_builder(), help="Path to SmokeFishMapBuilder.exe.")
+        args = parser.parse_args()
+
+        exported, skipped = 0, 0
+        for map_name in COMPETITIVE_MAP_POOL:
+            vpk_path = os.path.join(args.cs2_maps, f"{map_name}.vpk")
+            if not os.path.exists(vpk_path):
+                print(f"[SKIP] {map_name}: {vpk_path} not found")
+                skipped += 1
+                continue
+            out_s2mg = os.path.join(args.out_dir, f"{map_name}.s2mg")
+            print(f"[EXPORT] {map_name} -> {out_s2mg}")
+            export_map(vpk_path, out_s2mg, args.builder)
+            exported += 1
+        print(f"Done: {exported} exported, {skipped} skipped (pool={len(COMPETITIVE_MAP_POOL)}).")
+        return
+
+    if len(sys.argv) < 3:
+        print("Usage:")
+        print("  ExportMap.py <map.vpk> <output.s2mg> [SmokeFishMapBuilder.exe]")
+        print("  ExportMap.py --competitive [--cs2-maps <dir>] [--out-dir <dir>] [--builder <exe>]")
+        sys.exit(1)
+
+    vpk_path = sys.argv[1]
+    out_s2mg = sys.argv[2]
+    builder = sys.argv[3] if len(sys.argv) >= 4 else find_default_builder()
+    export_map(vpk_path, out_s2mg, builder)
 
 
 if __name__ == "__main__":

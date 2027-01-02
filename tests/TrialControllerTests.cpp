@@ -245,3 +245,257 @@ TEST_CASE("TrialController delays LMB release after +jump for jump-throws", "[Ga
     const auto ItUnjump = std::find(ItUp, FBridge.Events.end(), "-jump");
     REQUIRE(ItUnjump != FBridge.Events.end());
 }
+
+TEST_CASE("Preview ring conforms cleanly on uneven surfaces", "[Game]") {
+    struct DrawnLine {
+        Vec3 A;
+        Vec3 B;
+    };
+    struct RingProbeBridge final : IGameBridge {
+        const Optimizer::IWorldTracer* Tracer = nullptr;
+        Optimizer::TraceHit FixedHit{};
+        std::vector<DrawnLine> Lines;
+        void ExecuteCommand(std::string_view) noexcept override {}
+        void SetTimescale(float) noexcept override {}
+        void SetMouseButtons(bool, bool) noexcept override {}
+        void ZeroVelocity() noexcept override {}
+        void PrintChat(std::string_view) noexcept override {}
+        [[nodiscard]] Vec3 GetPlayerPos() const noexcept override { return {}; }
+        [[nodiscard]] std::optional<Vec3> RaycastTarget() const noexcept override {
+            return std::nullopt;
+        }
+        [[nodiscard]] std::optional<Optimizer::TraceHit>
+        RaycastFromView(Angle) const noexcept override {
+            return FixedHit;
+        }
+        void DrawLine(Vec3 Start, Vec3 End, int, int, int, float, bool) noexcept override {
+            Lines.push_back(DrawnLine{Start, End});
+        }
+        [[nodiscard]] const Optimizer::IWorldTracer* GetWorldTracer() const noexcept override {
+            return Tracer;
+        }
+    };
+
+    auto RunPickerOnce = [](const Optimizer::IWorldTracer& Tracer, Optimizer::TraceHit Hit,
+                            PickKind Kind, int ScrollNotches) {
+        RingProbeBridge Bridge;
+        Bridge.Tracer = &Tracer;
+        Bridge.FixedHit = Hit;
+        TrialController Ctrl(Bridge);
+        Ctrl.ToggleTargetPick(Kind, [](Vec3, float) {});
+        if (ScrollNotches != 0) {
+            Ctrl.OnPickScroll(ScrollNotches);
+        }
+        InputButtons Btns{};
+        Angle Ang{};
+        Ctrl.OnTick(Btns, Ang, 1.0f / 64.0f);
+        return Bridge.Lines;
+    };
+
+    // 1. Low ceiling (Z=40) must NOT collapse a 96u ring.
+    {
+        struct LowCeiling final : Optimizer::IWorldTracer {
+            [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 S, Vec3 E,
+                                                        float) const noexcept override {
+                Optimizer::TraceHit H{};
+                H.EndPos = E;
+                if (S.Z < 40.0f && E.Z >= 40.0f) {
+                    const float T = (40.0f - S.Z) / (E.Z - S.Z);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X + (E.X - S.X) * H.Fraction, S.Y + (E.Y - S.Y) * H.Fraction,
+                                40.0f};
+                    H.Normal = {0.0f, 0.0f, -1.0f};
+                    return H;
+                }
+                if (S.Z >= 40.0f) {
+                    H.Fraction = 0.0f;
+                    H.EndPos = S;
+                    H.Normal = {0.0f, 0.0f, -1.0f};
+                    return H;
+                }
+                if (S.Z > 0.0f && E.Z <= 0.0f) {
+                    const float T = S.Z / (S.Z - E.Z);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X + (E.X - S.X) * H.Fraction, S.Y + (E.Y - S.Y) * H.Fraction,
+                                0.0f};
+                    H.Normal = {0.0f, 0.0f, 1.0f};
+                }
+                return H;
+            }
+        } World;
+        Optimizer::TraceHit Hit{};
+        Hit.Fraction = 0.5f;
+        Hit.EndPos = {0.0f, 0.0f, 0.0f};
+        Hit.Normal = {0.0f, 0.0f, 1.0f};
+        const auto Lines = RunPickerOnce(World, Hit, PickKind::Origin, 0);
+        float MaxR = 0.0f;
+        for (const auto& L : Lines) {
+            MaxR = (std::max)(MaxR, std::hypot(L.A.X, L.A.Y));
+        }
+        REQUIRE(MaxR == Approx(96.0f).margin(2.0f));
+    }
+
+    // 2. 35-deg slanted ramp must preserve circular XY radius (no ellipse foreshortening).
+    {
+        constexpr float kSlope = 0.7002075f;
+        struct RampWorld final : Optimizer::IWorldTracer {
+            [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 S, Vec3 E,
+                                                        float) const noexcept override {
+                Optimizer::TraceHit H{};
+                H.EndPos = E;
+                const float F0 = S.Z - S.X * kSlope;
+                const float F1 = E.Z - E.X * kSlope;
+                if (F0 > 0.0f && F1 <= 0.0f) {
+                    const float T = F0 / (F0 - F1);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X + (E.X - S.X) * H.Fraction, S.Y + (E.Y - S.Y) * H.Fraction,
+                                S.Z + (E.Z - S.Z) * H.Fraction};
+                    const float Inv = 1.0f / std::sqrt(kSlope * kSlope + 1.0f);
+                    H.Normal = {-kSlope * Inv, 0.0f, Inv};
+                }
+                return H;
+            }
+        } World;
+        const float Inv = 1.0f / std::sqrt(kSlope * kSlope + 1.0f);
+        Optimizer::TraceHit Hit{};
+        Hit.Fraction = 0.5f;
+        Hit.EndPos = {0.0f, 0.0f, 0.0f};
+        Hit.Normal = {-kSlope * Inv, 0.0f, Inv};
+        const auto Lines = RunPickerOnce(World, Hit, PickKind::Origin, 0);
+        float MaxX = 0.0f, MaxY = 0.0f;
+        for (const auto& L : Lines) {
+            MaxX = (std::max)(MaxX, std::fabs(L.A.X));
+            MaxY = (std::max)(MaxY, std::fabs(L.A.Y));
+        }
+        REQUIRE(MaxX == Approx(96.0f).margin(3.0f));
+        REQUIRE(MaxY == Approx(96.0f).margin(3.0f));
+    }
+
+    // 3. Tall ledge (>128u drop) must NOT draw floating ring or rib lines over empty air.
+    {
+        struct TallLedge final : Optimizer::IWorldTracer {
+            [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 S, Vec3 E,
+                                                        float) const noexcept override {
+                Optimizer::TraceHit H{};
+                H.EndPos = E;
+                if (S.X <= 20.0f && E.X <= 20.0f && S.Z > 200.0f && E.Z <= 200.0f) {
+                    const float T = (S.Z - 200.0f) / (S.Z - E.Z);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X + (E.X - S.X) * H.Fraction, S.Y + (E.Y - S.Y) * H.Fraction,
+                                200.0f};
+                    H.Normal = {0.0f, 0.0f, 1.0f};
+                }
+                return H;
+            }
+        } World;
+        Optimizer::TraceHit Hit{};
+        Hit.Fraction = 0.5f;
+        Hit.EndPos = {0.0f, 0.0f, 200.0f};
+        Hit.Normal = {0.0f, 0.0f, 1.0f};
+        const auto Lines = RunPickerOnce(World, Hit, PickKind::Target, 2);
+        int Floating = 0;
+        for (const auto& L : Lines) {
+            if (L.A.X > 22.0f || L.B.X > 22.0f) {
+                ++Floating;
+            }
+        }
+        REQUIRE(Floating == 0);
+    }
+
+    // 4. 36u half-wall at X in [20, 32] must stop the ring instead of bleeding onto the far side.
+    {
+        struct HalfWall final : Optimizer::IWorldTracer {
+            [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 S, Vec3 E,
+                                                        float) const noexcept override {
+                Optimizer::TraceHit H{};
+                H.EndPos = E;
+                if (S.Z < 36.0f && E.Z < 36.0f && S.X < 20.0f && E.X >= 20.0f) {
+                    const float T = (20.0f - S.X) / (E.X - S.X);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {20.0f, S.Y + (E.Y - S.Y) * H.Fraction,
+                                S.Z + (E.Z - S.Z) * H.Fraction};
+                    H.Normal = {-1.0f, 0.0f, 0.0f};
+                    return H;
+                }
+                if (S.X >= 20.0f && S.X <= 32.0f && S.Z > 36.0f && E.Z <= 36.0f) {
+                    const float T = (S.Z - 36.0f) / (S.Z - E.Z);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X, S.Y, 36.0f};
+                    H.Normal = {0.0f, 0.0f, 1.0f};
+                    return H;
+                }
+                if (S.Z > 0.0f && E.Z <= 0.0f) {
+                    const float T = S.Z / (S.Z - E.Z);
+                    H.Fraction = std::clamp(T, 0.0f, 1.0f);
+                    H.EndPos = {S.X + (E.X - S.X) * H.Fraction, S.Y + (E.Y - S.Y) * H.Fraction,
+                                0.0f};
+                    H.Normal = {0.0f, 0.0f, 1.0f};
+                }
+                return H;
+            }
+        } World;
+        Optimizer::TraceHit Hit{};
+        Hit.Fraction = 0.5f;
+        Hit.EndPos = {0.0f, 0.0f, 0.0f};
+        Hit.Normal = {0.0f, 0.0f, 1.0f};
+        const auto Lines = RunPickerOnce(World, Hit, PickKind::Origin, 0);
+        int FarSide = 0;
+        for (const auto& L : Lines) {
+            if (L.A.X > 22.0f || L.B.X > 22.0f) {
+                ++FarSide;
+            }
+        }
+        REQUIRE(FarSide == 0);
+    }
+
+    // 5 & 6. Stairs (+12u per 16u X): zero riser-clipping chords & uniform uphill/downhill ribs.
+    {
+        auto StairZ = [](float X) noexcept -> float { return std::floor(X / 16.0f) * 12.0f; };
+        struct StairWorld final : Optimizer::IWorldTracer {
+            [[nodiscard]] Optimizer::TraceHit TraceHull(Vec3 S, Vec3 E,
+                                                        float) const noexcept override {
+                Optimizer::TraceHit H{};
+                H.EndPos = E;
+                if (std::fabs(S.X - E.X) < 1e-3f && std::fabs(S.Y - E.Y) < 1e-3f && S.Z > E.Z) {
+                    const float Z = std::floor(S.X / 16.0f) * 12.0f;
+                    if (S.Z >= Z && E.Z <= Z) {
+                        H.Fraction = (S.Z - Z) / (S.Z - E.Z);
+                        H.EndPos = {S.X, S.Y, Z};
+                        H.Normal = {0.0f, 0.0f, 1.0f};
+                    }
+                }
+                return H;
+            }
+        } World;
+        Optimizer::TraceHit Hit{};
+        Hit.Fraction = 0.5f;
+        Hit.EndPos = {8.0f, 0.0f, 0.0f};
+        Hit.Normal = {0.0f, 0.0f, 1.0f};
+        const auto Lines = RunPickerOnce(World, Hit, PickKind::Target, 2); // Radius=49u
+        int Clipped = 0;
+        float MaxUphillH = 0.0f, MaxDownhillH = 0.0f;
+        for (const auto& L : Lines) {
+            const float Dx = L.B.X - L.A.X;
+            const float Dy = L.B.Y - L.A.Y;
+            const float Dz = L.B.Z - L.A.Z;
+            const bool IsVertRib =
+                (std::hypot(Dx, Dy) < 0.1f && Dz > 1.0f && std::hypot(L.A.X - 8.0f, L.A.Y) > 10.0f);
+            if (IsVertRib) {
+                const float H = L.B.Z - StairZ(L.A.X);
+                if (L.A.X > 40.0f) {
+                    MaxUphillH = (std::max)(MaxUphillH, H);
+                } else if (L.A.X < -24.0f) {
+                    MaxDownhillH = (std::max)(MaxDownhillH, H);
+                }
+            } else if (std::fabs(Dz) > 2.0f && std::hypot(Dx, Dy) > 1.0f) {
+                const float MidX = 0.5f * (L.A.X + L.B.X);
+                const float MidZ = 0.5f * (L.A.Z + L.B.Z);
+                if (MidZ < StairZ(MidX) - 0.5f) {
+                    ++Clipped;
+                }
+            }
+        }
+        REQUIRE(Clipped == 0);
+        REQUIRE(MaxUphillH == Approx(MaxDownhillH).margin(8.0f));
+    }
+}
