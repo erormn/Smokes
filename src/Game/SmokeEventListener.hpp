@@ -269,7 +269,7 @@ public:
                 m_Bridge->PrintChat("[SmokeFish] Refusing !fuzz: player origin read as (0,0,0).");
                 break;
             }
-            m_Controller->StartFuzz(Origin, Parsed.FuzzCount);
+            m_Controller->StartFuzz(Origin, Parsed.FuzzCount, Parsed.FuzzJumpOnly);
             break;
         }
         case Commands::CommandKind::None:

@@ -28,6 +28,7 @@ struct ParsedCommand {
     double Tolerance = 25.0;
     int Depth = 2;
     int FuzzCount = 20;
+    bool FuzzJumpOnly = false;
     std::string Error;
 };
 

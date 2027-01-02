@@ -82,7 +82,7 @@ public:
     void ToggleTargetPick(PickKind Kind, std::function<void(Vec3, float)> OnPicked) noexcept;
     void OnPickScroll(int WheelNotches) noexcept;
     void StartDemo(const ThrowSpec& Spec) noexcept;
-    void StartFuzz(Vec3 Origin, int Count) noexcept;
+    void StartFuzz(Vec3 Origin, int Count, bool JumpOnly = false) noexcept;
     void Stop() noexcept;
 
     void OnTick(InputButtons& OutButtons, Angle& OutAngle, float DeltaTime) noexcept;
@@ -172,6 +172,8 @@ private:
     std::optional<ThrowSpec> m_CurrentSpec;
     int m_StateTicks = 0;
     float m_FlightElapsed = 0.0f;
+    float m_JumpStartZ = 0.0f;
+    int m_JumpReleaseTick = -1;
 };
 
 } // namespace Smokes::Game

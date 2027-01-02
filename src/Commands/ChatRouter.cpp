@@ -68,10 +68,15 @@ ParsedCommand ParseChatCommand(std::string_view Message) noexcept {
             return Result;
         }
         if (Cmd == "!fuzz") {
-            if (Tokens.size() >= 2) {
+            std::size_t CountIdx = 1;
+            if (Tokens.size() >= 2 && (Tokens[1] == "jump" || Tokens[1] == "j")) {
+                Result.FuzzJumpOnly = true;
+                CountIdx = 2;
+            }
+            if (Tokens.size() > CountIdx) {
                 int Count = 0;
-                if (!ParseInt(Tokens[1], Count) || Count < 1 || Count > 150) {
-                    Result.Error = "Usage: !fuzz [1..150]";
+                if (!ParseInt(Tokens[CountIdx], Count) || Count < 1 || Count > 150) {
+                    Result.Error = "Usage: !fuzz [jump] [1..150]";
                     return Result;
                 }
                 Result.FuzzCount = Count;
