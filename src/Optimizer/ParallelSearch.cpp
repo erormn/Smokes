@@ -334,6 +334,54 @@ struct RankedCandidate {
     return Best;
 }
 
+[[nodiscard]] bool CanReachTargetBallistically(Vec3 Spot, Vec3 Target, ThrowMode Mode,
+                                               int RunTicks, float PitchDeg) noexcept {
+    constexpr float kGravity = 320.0f;
+    constexpr float kThrowSpeed = 675.0f;
+    constexpr float kJumpVelZ = 301.993377f;
+    constexpr float kTickDt = 1.0f / 64.0f;
+
+    float Ratio = 1.0f;
+    if (Mode.Button == ButtonMode::LmbRmb) {
+        Ratio = 0.5f;
+    } else if (Mode.Button == ButtonMode::Rmb) {
+        Ratio = 0.0f;
+    }
+    const float ThrowSpeed = kThrowSpeed * (0.3f + 0.7f * Ratio);
+    float AdjPitch = PitchDeg - (90.0f - std::abs(PitchDeg)) * (10.0f / 90.0f);
+    const float PitchRad = AdjPitch * kDegToRad;
+
+    float Vxy = std::cos(PitchRad) * ThrowSpeed;
+    float Vz = -std::sin(PitchRad) * ThrowSpeed;
+    float RunDisp = 0.0f;
+
+    if (Mode.Move == MoveMode::Jump || Mode.Move == MoveMode::WJump ||
+        Mode.Move == MoveMode::RunJump) {
+        Vz += kJumpVelZ;
+    }
+    if (Mode.Move == MoveMode::WJump) {
+        Vxy += 245.0f * 1.25f;
+    } else if (Mode.Move == MoveMode::Run || Mode.Move == MoveMode::RunJump) {
+        const float Ramp = std::clamp(static_cast<float>(RunTicks) / 16.0f, 0.25f, 1.0f);
+        const float RunSpeed = 245.0f * Ramp;
+        Vxy += RunSpeed * 1.25f;
+        RunDisp = RunSpeed * (static_cast<float>(RunTicks) * kTickDt) * 0.7f;
+    }
+
+    const float StartZ = Spot.Z + 64.0f - std::sin(PitchRad) * 16.0f;
+    // Allow dipping up to 256u below Target.Z (e.g. bouncing off Mid floor up onto Xbox) and
+    // 1.30x geometric bounce-series horizontal travel (sum_{k>=0} 0.45^(2k) ~= 1.254).
+    const float DropZ = StartZ - (Target.Z - 256.0f);
+    const float Disc = Vz * Vz + 2.0f * kGravity * DropZ;
+    if (Disc < 0.0f) {
+        return false;
+    }
+    const float FlightSec = std::min(10.0f, (Vz + std::sqrt(Disc)) / kGravity);
+    const float MaxRangeXY = std::max(0.0f, Vxy) * FlightSec * 1.30f + RunDisp + 120.0f;
+    const float DistXY = std::hypot(Target.X - Spot.X, Target.Y - Spot.Y);
+    return DistXY <= MaxRangeXY;
+}
+
 void SearchSpotThreeStage(Vec3 Spot, Vec3 Target, const IWorldTracer& Tracer,
                           const ParallelSearchConfig& Config, const std::atomic<bool>& CancelFlag,
                           std::vector<RankedCandidate>& OutBest, int& OutEvals) {
@@ -366,13 +414,24 @@ void SearchSpotThreeStage(Vec3 Spot, Vec3 Target, const IWorldTracer& Tracer,
         for (int RIdx = 0; RIdx < NumRuns; ++RIdx) {
             const int RunTicks = ModeUsesRunTicks(Mode.Move) ? RunChoices[RIdx] : 0;
 
-            // Stage 1: Dense coarse sweep over pitch x yaw (zero blind spots >= GridStep).
+            // Stage 1: Dense coarse sweep over pitch x yaw (zero blind spots >= GridStep),
+            // pruned analytically when a (Mode, RunTicks, Pitch) cannot reach Target ballistically.
             for (int Pi = 0; Pi < PitchSteps; ++Pi) {
                 if (CancelFlag.load(std::memory_order_acquire)) {
                     return;
                 }
                 const float Pitch =
                     std::min(kPitchMax, kPitchMin + static_cast<float>(Pi) * GridStep);
+                if (!CanReachTargetBallistically(Spot, Target, Mode, RunTicks, Pitch)) {
+                    for (int Yi = 0; Yi < YawSteps; ++Yi) {
+                        const float DYaw = -Config.YawMarginDeg + static_cast<float>(Yi) * GridStep;
+                        const float Yaw = NormalizeYaw(BaseYaw + DYaw);
+                        ThrowSpec Spec{Spot, Angle{Pitch, Yaw}, Mode, RunTicks};
+                        Grid[static_cast<std::size_t>(Pi * YawSteps + Yi)] =
+                            TrialResult{Spec, std::nullopt, kTimeoutLoss, true, 0.0f};
+                    }
+                    continue;
+                }
                 for (int Yi = 0; Yi < YawSteps; ++Yi) {
                     const float DYaw = -Config.YawMarginDeg + static_cast<float>(Yi) * GridStep;
                     const float Yaw = NormalizeYaw(BaseYaw + DYaw);
